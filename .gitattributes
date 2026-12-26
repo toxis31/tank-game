@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+# Fichiers produits par construire.py
+/*.html linguist-generated -diff
+src/nn-wasm.js linguist-generated -diff
+src/vendor/** linguist-vendored
+version-python/static/vendor/** linguist-vendored

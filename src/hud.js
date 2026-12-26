@@ -1,0 +1,214 @@
+"use strict";
+
+// Affichage tête haute, dessiné par-dessus la 3D : viseur, radar, messages.
+const hudCanvas = document.getElementById("canvas");
+const ctx = hudCanvas.getContext("2d");
+const HUD_FONT = 'Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
+
+// Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
+function layoutViews(w, h) {
+  if (game.state === "menu") return [{ x: 0, y: 0, w, h, tank: null }];
+  if (game.bots[1]) return [{ x: 0, y: 0, w, h, tank: game.tanks[0] }];
+  const half = Math.floor((h - 4) / 2);
+  return [
+    { x: 0, y: 0, w, h: half, tank: game.tanks[0] },
+    { x: 0, y: h - half, w, h: half, tank: game.tanks[1] },
+  ];
+}
+
+function draw() {
+  const w = hudCanvas.clientWidth, h = hudCanvas.clientHeight;
+  if (!w || !h) return;
+  const ratio = Math.min(2, devicePixelRatio);
+  const pw = Math.round(w * ratio), ph = Math.round(h * ratio);
+  if (hudCanvas.width !== pw || hudCanvas.height !== ph) {
+    hudCanvas.width = pw;
+    hudCanvas.height = ph;
+  }
+  const views = layoutViews(w, h);
+  if (window.view3d) window.view3d.render(views, w, h);
+
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (views.length > 1) {
+    ctx.fillStyle = "#23261f";
+    ctx.fillRect(0, views[0].h, w, views[1].y - views[0].h);
+  }
+  for (const v of views) {
+    if (!v.tank) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(v.x, v.y, v.w, v.h);
+    ctx.clip();
+    ctx.translate(v.x, v.y);
+    drawHud(v, views.length > 1);
+    ctx.restore();
+  }
+}
+
+function drawHud(v, split) {
+  const t = v.tank;
+  if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
+  if (t.hp > 0) {
+    drawCrosshair(v.w / 2, v.h / 2, t);
+    drawHullGauge(58, v.h - 58, t);
+  }
+  drawRadar(v);
+  if (split) drawText(`Joueur ${t.id + 1}`, 16, 24, 18, COLORS[t.id].light, "left");
+  if (game.state === "countdown") drawBanner(v, `Manche ${game.round}`);
+  if (game.state === "roundEnd") drawBanner(v, game.banner);
+
+  const canAim = game.state === "countdown" || game.state === "play";
+  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement) {
+    drawText("Cliquez pour viser à la souris", v.w / 2, v.h * 0.68, 17, "#f1ead6", "center");
+  }
+}
+
+function drawText(text, x, y, size, color, align) {
+  ctx.font = `700 ${size}px ${HUD_FONT}`;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 3;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgb(35 38 31 / 0.8)";
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+function drawBanner(v, text) {
+  const size = Math.min(40, v.h * 0.12), y = v.h * 0.24;
+  ctx.fillStyle = "rgb(35 38 31 / 0.8)";
+  ctx.fillRect(0, y - size, v.w, size * 2);
+  ctx.fillStyle = "#f1ead6";
+  ctx.font = `700 ${size}px ${HUD_FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, v.w / 2, y + 2);
+}
+
+function drawCrosshair(x, y, t) {
+  const ready = t.cooldown <= 0;
+  const strokeCross = (inner, outer, diagonal) => {
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + (diagonal ? Math.PI / 4 : 0);
+      ctx.moveTo(x + Math.cos(a) * inner, y + Math.sin(a) * inner);
+      ctx.lineTo(x + Math.cos(a) * outer, y + Math.sin(a) * outer);
+    }
+    ctx.stroke();
+  };
+  const gap = ready ? 7 : 11; // s'écarte pendant le rechargement
+  ctx.strokeStyle = "rgb(35 38 31 / 0.75)";
+  ctx.lineWidth = 5;
+  strokeCross(gap, gap + 11, false);
+  ctx.strokeStyle = ready ? "#fffbe9" : "#c9c3ae";
+  ctx.lineWidth = 2;
+  strokeCross(gap, gap + 11, false);
+  if (t.hitMark > 0) { // votre tir a touché
+    ctx.strokeStyle = "#e0442a";
+    ctx.lineWidth = 3;
+    strokeCross(9, 21, true);
+  }
+}
+
+function drawHurt(v, strength) {
+  const g = ctx.createRadialGradient(v.w / 2, v.h / 2, v.h * 0.35, v.w / 2, v.h / 2, v.w * 0.62);
+  g.addColorStop(0, "rgb(190 40 20 / 0)");
+  g.addColorStop(1, `rgb(190 40 20 / ${0.75 * strength})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, v.w, v.h);
+}
+
+// Orientation du châssis par rapport au regard (le haut = là où l'on vise).
+function drawHullGauge(x, y, t) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = "rgb(35 38 31 / 0.7)";
+  ctx.beginPath();
+  ctx.arc(0, 0, 42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.rotate(-Math.PI / 2);
+  ctx.save();
+  ctx.rotate(-t.turret);
+  drawMiniTank(ctx, t, 1.15);
+  ctx.restore();
+  ctx.fillStyle = "#fffbe9";
+  ctx.fillRect(0, -2, 34, 4);
+  ctx.beginPath();
+  ctx.arc(0, 0, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRadar(v) {
+  const w = Math.min(240, v.w * 0.26, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
+  ctx.save();
+  ctx.translate(v.w - w - 16, v.h - h - 16);
+  ctx.fillStyle = "rgb(35 38 31 / 0.82)";
+  ctx.fillRect(-5, -5, w + 10, h + 10);
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  ctx.scale(k, k);
+  ctx.fillStyle = "#cdbd92";
+  ctx.fillRect(0, 0, W, H);
+  game.grid.forEach((row, y) => row.forEach((tile, x) => {
+    if (tile === ".") return;
+    ctx.fillStyle = tile === "#" ? "#4b5257" : "#b0613f";
+    ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+  }));
+  for (const b of game.bonuses) dot(b.x, b.y, 16, BONUS_COLORS[b.kind]);
+
+  if (v.tank.hp > 0) { // champ de vision
+    const a = gunAngle(v.tank);
+    ctx.fillStyle = "rgb(255 251 233 / 0.4)";
+    ctx.beginPath();
+    ctx.moveTo(v.tank.x, v.tank.y);
+    ctx.arc(v.tank.x, v.tank.y, 170, a - Math.PI / 4, a + Math.PI / 4);
+    ctx.fill();
+  }
+  for (const t of game.tanks) {
+    if (t.hp <= 0) continue;
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.rotate(t.angle);
+    drawMiniTank(ctx, t, 1.35);
+    ctx.rotate(t.turret);
+    ctx.fillStyle = "#11130f";
+    ctx.fillRect(0, -4, 38, 8);
+    ctx.restore();
+  }
+  for (const s of game.shells) dot(s.x, s.y, 9, "#23261f");
+  ctx.restore();
+}
+
+function dot(x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Pastille d'un bonus, centrée en 0,0 (sert aussi de texture à la 3D).
+function paintBonus(g, kind) {
+  const disc = (r, color) => {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.fill();
+  };
+  disc(16, "#f8f3e3");
+  disc(13, BONUS_COLORS[kind]);
+  g.fillStyle = "#fff";
+  g.beginPath();
+  if (kind === "repair") {
+    g.rect(-7, -2, 14, 4);
+    g.rect(-2, -7, 4, 14);
+  } else if (kind === "rapid") {
+    for (const [x, y] of [[2, -8], [-5, 1], [-1, 1], [-2, 8], [5, -2], [1, -2]]) g.lineTo(x, y);
+  } else {
+    for (const [x, y] of [[0, -8], [6, -5], [5, 3], [0, 8], [-5, 3], [-6, -5]]) g.lineTo(x, y);
+  }
+  g.fill();
+}

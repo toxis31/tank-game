@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entraînement de l'IA</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='11' height='10' rx='2' fill='%231f7a78'/%3E%3Crect x='7' y='7' width='9' height='2' fill='%23123f3e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="train.css">
+</head>
+<body class="train">
+  <header class="top">
+    <h1>Entraînement</h1>
+    <dl class="stats">
+      <div><dt>Adversaire</dt><dd id="stat-opponent">–</dd></div>
+      <div><dt>Victoires récentes</dt><dd id="stat-win">–</dd></div>
+      <div><dt>Manches jouées</dt><dd id="stat-rounds">0</dd></div>
+      <div><dt>Temps de jeu vécu</dt><dd id="stat-time">0 min</dd></div>
+    </dl>
+    <div class="actions">
+      <button id="run" type="button">Entraîner</button>
+      <button id="play" type="button" class="secondary" disabled>L'affronter en 3D</button>
+      <a href="cours.html">Cours</a>
+      <a href="./">Retour au jeu</a>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="view" id="stage">
+      <canvas id="arenas" aria-label="Arènes d'entraînement"></canvas>
+      <div class="follow" id="follow" hidden>
+        <canvas id="view"></canvas>
+        <canvas id="canvas"></canvas>
+        <button id="back" type="button">Toutes les arènes</button>
+      </div>
+      <p class="hint" id="hint">Cliquez sur « Entraîner » pour lancer les arènes.</p>
+    </div>
+    <p class="coach" id="coach" role="status"></p>
+    <div class="panels">
+      <section>
+        <h2>Victoires sur 100 manches</h2>
+        <canvas id="chart-win"></canvas>
+      </section>
+      <section>
+        <h2>Récompense moyenne par manche</h2>
+        <canvas id="chart-reward"></canvas>
+      </section>
+      <section class="mind">
+        <h2>Ce que voit l'IA <span id="mind-arena"></span></h2>
+        <canvas id="mind"></canvas>
+      </section>
+    </div>
+  </main>
+
+  <aside class="settings" id="settings" aria-label="Réglages"></aside>
+
+  <div class="tooltip" id="tooltip" hidden></div>
+
+  <script src="sim.js"></script>
+  <script src="bot.js"></script>
+  <script src="agent.js"></script>
+  <script src="arena2d.js"></script>
+  <script src="hud.js"></script>
+  <script src="train.js"></script>
+  <script type="module" src="view3d.js"></script>
+</body>
+</html>

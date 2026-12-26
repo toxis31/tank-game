@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duel de tanks</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='11' height='10' rx='2' fill='%231f7a78'/%3E%3Crect x='7' y='7' width='9' height='2' fill='%23123f3e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game">
+    <header class="hud">
+      <section class="player p1" aria-label="Joueur 1">
+        <h2 id="name-0">Joueur 1</h2>
+        <div class="armor" id="armor-0"></div>
+        <p class="effect" id="effect-0"></p>
+      </section>
+      <p class="score" aria-label="Score">
+        <span id="score-0">0</span><i></i><span id="score-1">0</span>
+      </p>
+      <section class="player p2" aria-label="Joueur 2">
+        <h2 id="name-1">Joueur 2</h2>
+        <div class="armor" id="armor-1"></div>
+        <p class="effect" id="effect-1"></p>
+      </section>
+    </header>
+
+    <div class="arena" id="arena">
+      <canvas id="view"></canvas>
+      <canvas id="canvas"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <h1 id="title">Duel de tanks</h1>
+          <p id="message">Premier à 5 manches. Trois impacts et votre tank explose.</p>
+          <fieldset class="opponent" id="opponent">
+            <legend>Adversaire</legend>
+            <label><input type="radio" name="opponent" value="humain" checked><span>2e joueur</span></label>
+            <label><input type="radio" name="opponent" value="facile"><span>Facile</span></label>
+            <label><input type="radio" name="opponent" value="moyen"><span>Moyen</span></label>
+            <label><input type="radio" name="opponent" value="difficile"><span>Difficile</span></label>
+            <label><input type="radio" name="opponent" value="expert"><span>Expert</span></label>
+            <label title="Entraînez d'abord une IA"><input type="radio" name="opponent" value="mon-ia" id="my-ai" disabled><span>Votre IA</span></label>
+          </fieldset>
+          <div class="controls" id="controls">
+            <div class="p1">
+              <h3>Joueur 1</h3>
+              <p><kbd>Z</kbd><kbd>S</kbd> avancer, reculer</p>
+              <p><kbd>Q</kbd><kbd>D</kbd> tourner</p>
+              <p><kbd>Souris</kbd> viser</p>
+              <p><kbd>Clic</kbd> ou <kbd>Espace</kbd> tirer</p>
+              <p id="alt-keys" hidden>ou les flèches et <kbd>Entrée</kbd></p>
+            </div>
+            <div class="p2">
+              <h3 id="side-1">Joueur 2</h3>
+              <div id="keys-1">
+                <p><kbd>↑</kbd><kbd>↓</kbd> avancer, reculer</p>
+                <p><kbd>←</kbd><kbd>→</kbd> tourner</p>
+                <p><kbd>K</kbd><kbd>L</kbd> viser</p>
+                <p><kbd>Entrée</kbd> tirer</p>
+              </div>
+              <p id="about-bot" hidden></p>
+            </div>
+          </div>
+          <label class="sensitivity">Sensibilité de la souris
+            <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
+          </label>
+          <button id="action" type="button">Jouer</button>
+          <a class="train-link" href="train.html">Entraîner une IA</a>
+          <a class="train-link" href="cours.html">Cours</a>
+          <button id="quit" type="button" class="secondary" hidden>Quitter</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <span><b class="dot repair"></b>Réparation</span>
+      <span><b class="dot rapid"></b>Tir rapide</span>
+      <span><b class="dot shield"></b>Bouclier</span>
+      <span class="keys"><kbd>P</kbd> pause <kbd>M</kbd> <span id="sound">couper le son</span></span>
+    </footer>
+  </main>
+  <script src="sim.js"></script>
+  <script src="bot.js"></script>
+  <script src="net.js"></script>
+  <script src="agent.js"></script>
+  <script src="arena2d.js"></script>
+  <script src="hud.js"></script>
+  <script src="game.js"></script>
+  <script type="module" src="view3d.js"></script>
+</body>
+</html>

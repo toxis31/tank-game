@@ -1,0 +1,285 @@
+"use strict";
+
+const MOUSE_SPEED = 0.0022; // radians par pixel, multiplié par le réglage du menu
+
+// event.code désigne la position physique de la touche :
+// KeyW/KeyA correspondent à Z/Q sur un clavier AZERTY.
+const KEYS = [
+  { up: ["KeyW"], down: ["KeyS"], left: ["KeyA"], right: ["KeyD"],
+    aimLeft: ["KeyQ"], aimRight: ["KeyE"], fire: ["Mouse0", "Space"] },
+  { up: ["ArrowUp"], down: ["ArrowDown"], left: ["ArrowLeft"], right: ["ArrowRight"],
+    aimLeft: ["KeyK"], aimRight: ["KeyL"], fire: ["Enter", "Numpad0"] },
+];
+const GAME_KEYS = new Set(KEYS.flatMap(k => Object.values(k).flat()));
+
+// ---------- État ----------
+const $ = id => document.getElementById(id);
+const tracks = document.createElement("canvas"); // traces de chenilles
+tracks.width = W;
+tracks.height = H;
+const tracksCtx = tracks.getContext("2d");
+const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const keys = new Set();
+function startMatch() {
+  game.bots = [null, makeOpponent()];
+  game.scores = [0, 0];
+  game.round = 0;
+  startRound();
+}
+
+// Touches du joueur, sous la même forme que les décisions d'un bot.
+function readKeys(id) {
+  // Seul contre le bot, on peut utiliser l'un ou l'autre jeu de touches.
+  const sets = game.bots[1 - id] ? KEYS : [KEYS[id]];
+  const pressed = action => sets.some(set => set[action].some(code => keys.has(code)));
+  return {
+    turn: pressed("right") - pressed("left"),
+    drive: pressed("up") - pressed("down"),
+    aim: pressed("aimRight") - pressed("aimLeft"),
+    fire: pressed("fire"),
+  };
+}
+
+function endMatch() {
+  const winner = game.scores[0] > game.scores[1] ? 0 : 1;
+  game.state = "gameover";
+  showOverlay({
+    title: `${playerName(winner)} gagne !`,
+    message: `Score final : ${game.scores[0]} à ${game.scores[1]}.`,
+    button: "Rejouer",
+    winner,
+  });
+}
+
+// ---------- Effets ----------
+function clearTracks() {
+  tracksCtx.clearRect(0, 0, W, H);
+  game.tracksChanged = true;
+}
+
+function stampTracks(t) {
+  tracksCtx.save();
+  tracksCtx.translate(t.x, t.y);
+  tracksCtx.rotate(t.angle);
+  tracksCtx.fillStyle = "rgb(80 62 30 / 0.22)";
+  tracksCtx.fillRect(-14, -16, 3, 8);
+  tracksCtx.fillRect(-14, 8, 3, 8);
+  tracksCtx.restore();
+  game.tracksChanged = true;
+}
+
+let audio = null, muted = false;
+const SOUNDS = { // type d'onde, fréquence de départ, d'arrivée, durée, volume
+  fire: ["square", 260, 70, 0.12, 0.10],
+  bounce: ["triangle", 900, 500, 0.07, 0.12],
+  brick: ["sawtooth", 160, 50, 0.15, 0.12],
+  hit: ["sawtooth", 220, 60, 0.22, 0.16],
+  explode: ["sawtooth", 130, 25, 0.7, 0.25],
+  bonus: ["sine", 440, 990, 0.18, 0.15],
+};
+function sound(name) {
+  if (muted || !audio) return;
+  const [type, from, to, time, volume] = SOUNDS[name];
+  const now = audio.currentTime;
+  const osc = audio.createOscillator(), gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, now);
+  osc.frequency.exponentialRampToValueAtTime(to, now + time);
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + time);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(now);
+  osc.stop(now + time);
+}
+
+// ---------- Interface ----------
+const RULES = "Premier à 5 manches. Trois impacts et votre tank explose.";
+
+// IA sauvegardée par la page d'entraînement, ou null.
+let brain = null;
+try {
+  brain = JSON.parse(localStorage.getItem("tank-brain"));
+  if (brain && brain.version !== 1) brain = null;
+} catch { /* sauvegarde illisible */ }
+
+const chosenOpponent = () => document.querySelector('input[name="opponent"]:checked').value;
+
+// Pilote choisi dans le menu, ou null pour deux joueurs.
+function makeOpponent() {
+  const value = chosenOpponent();
+  if (value in LEVELS) return new Bot(1, value);
+  if (value !== "mon-ia" || !brain) return null;
+  const net = newNet(brain.config);
+  net.importWeights(brain.weights);
+  return new NeuralBot(1, net);
+}
+
+// Nom et description de l'adversaire choisi, ou null pour deux joueurs.
+function describeOpponent() {
+  const value = chosenOpponent();
+  if (value !== "mon-ia" || !brain) return LEVELS[value];
+  const minutes = Math.round(brain.progress.decisions * DECISION * STEP / 60);
+  return {
+    label: "Votre IA",
+    about: `Le réseau que vous avez entraîné : ${brain.progress.rounds.toLocaleString("fr-FR")} manches, ${minutes} min de jeu vécu.`,
+  };
+}
+
+function playerName(id) {
+  return game.bots[id] ? game.bots[id].level.label : `Joueur ${id + 1}`;
+}
+
+// Adapte l'aide du menu à l'adversaire sélectionné.
+function updateMenu() {
+  const level = describeOpponent();
+  $("alt-keys").hidden = !level;
+  $("keys-1").hidden = !!level;
+  $("about-bot").hidden = !level;
+  $("side-1").textContent = level ? level.label : "Joueur 2";
+  $("about-bot").textContent = level ? level.about : "";
+  $("message").textContent = window.WebGLRenderingContext
+    ? RULES : "La 3D (WebGL) est désactivée dans ce navigateur : le terrain ne peut pas s'afficher.";
+}
+
+function updateHud() {
+  game.tanks.forEach((t, i) => {
+    $(`name-${i}`).textContent = playerName(i);
+    $(`score-${i}`).textContent = game.scores[i];
+    $(`armor-${i}`).innerHTML = Array.from({ length: MAX_HP },
+      (_, n) => `<i class="${n < t.hp ? "on" : ""}"></i>`).join("");
+    const effects = [];
+    if (t.shield) effects.push("Bouclier");
+    if (t.rapid > 0) effects.push("Tir rapide");
+    $(`effect-${i}`).textContent = effects.join(", ");
+  });
+}
+
+function showOverlay({ title, message, button, winner }) {
+  $("title").textContent = title;
+  $("title").className = winner === undefined ? "" : `p${winner + 1}`;
+  $("message").textContent = message;
+  $("action").textContent = button;
+  $("controls").hidden = winner !== undefined;
+  $("opponent").hidden = game.paused;
+  $("quit").hidden = !game.paused;
+  $("overlay").hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  // Évite qu'un tir en cours ne relance aussitôt une partie.
+  game.menuReadyAt = performance.now() + 700;
+}
+
+function runAction() {
+  if (!audio) audio = new AudioContext();
+  $("overlay").hidden = true;
+  document.activeElement.blur();
+  lockMouse();
+  keys.clear();
+  if (game.paused) game.paused = false;
+  else startMatch();
+}
+
+function pause() {
+  if (game.paused || game.state === "menu" || game.state === "gameover") return;
+  game.paused = true;
+  keys.clear();
+  showOverlay({ title: "Pause", message: "La partie vous attend.", button: "Reprendre" });
+}
+
+function showMenu() {
+  game.paused = false;
+  game.state = "menu";
+  showOverlay({
+    title: "Duel de tanks",
+    message: RULES,
+    button: "Jouer",
+  });
+}
+
+function toggleSound() {
+  muted = !muted;
+  $("sound").textContent = muted ? "remettre le son" : "couper le son";
+}
+
+// ---------- Souris (toujours pour le joueur 1) ----------
+let sensitivity = Number(localStorage.getItem("tank-sensitivity")) || 1;
+$("sensitivity").value = sensitivity;
+$("sensitivity").addEventListener("input", e => {
+  sensitivity = Number(e.target.value);
+  localStorage.setItem("tank-sensitivity", sensitivity);
+});
+
+function lockMouse() {
+  const arena = $("arena");
+  if (document.pointerLockElement === arena || !arena.requestPointerLock) return;
+  // Le navigateur peut refuser (juste après Échap, par exemple) : un clic suffira.
+  const request = arena.requestPointerLock();
+  if (request) request.catch(() => {});
+}
+
+addEventListener("mousemove", e => {
+  const aiming = game.state === "countdown" || game.state === "play";
+  if (!aiming || game.paused || game.bots[0]) return;
+  // Certains navigateurs envoient parfois un saut énorme : on le limite.
+  game.tanks[0].turret += clamp(e.movementX, -200, 200) * MOUSE_SPEED * sensitivity;
+});
+$("arena").addEventListener("mousedown", e => {
+  if (!$("overlay").hidden || e.button !== 0) return;
+  e.preventDefault();
+  lockMouse();
+  keys.add("Mouse0");
+});
+addEventListener("mouseup", e => { if (e.button === 0) keys.delete("Mouse0"); });
+$("arena").addEventListener("contextmenu", e => e.preventDefault());
+// Échap libère la souris sans passer par "keydown" : on met en pause ici.
+document.addEventListener("pointerlockchange", () => {
+  if (!document.pointerLockElement) pause();
+});
+
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const inMenu = !$("overlay").hidden;
+  const key = e.key.toLowerCase();
+  if (!inMenu && GAME_KEYS.has(e.code)) {
+    e.preventDefault();
+    keys.add(e.code);
+  } else if (inMenu && e.code === "Enter" && e.target !== $("quit")) {
+    // Les autres touches gardent leur rôle normal : flèches et Espace
+    // servent à choisir l'adversaire au clavier.
+    e.preventDefault();
+    if (!e.repeat && performance.now() > game.menuReadyAt) runAction();
+  } else if ((key === "p" || key === "escape") && !e.repeat) {
+    if (game.paused) runAction();
+    else pause();
+  } else if (key === "m" && !e.repeat) {
+    toggleSound();
+  }
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", pause);
+$("action").addEventListener("click", runAction);
+$("quit").addEventListener("click", showMenu);
+$("opponent").addEventListener("change", updateMenu);
+
+// ---------- Boucle principale (pas de temps fixe) ----------
+let last = performance.now(), pending = 0;
+function frame(now) {
+  pending += Math.min(0.1, Math.max(0, (now - last) / 1000));
+  last = now;
+  while (pending >= STEP) {
+    if (!game.paused) update(STEP);
+    pending -= STEP;
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+game.grid = buildGrid(MAPS[0]);
+game.tanks = [makeTank(0), makeTank(1)];
+updateHud();
+if (brain) {
+  $("my-ai").disabled = false;
+  if (new URLSearchParams(location.search).get("adversaire") === "mon-ia") $("my-ai").checked = true;
+}
+updateMenu(); // le navigateur peut restaurer un choix précédent
+requestAnimationFrame(frame);

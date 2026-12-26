@@ -1,0 +1,73 @@
+# Duel de tanks
+
+Un jeu de tank en 3D, à la première personne, et de quoi comprendre les réseaux de neurones : on les entraîne, on les compresse, et on voit tout de suite l'effet sur le tank.
+
+## Lancer
+
+Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucune installation, aucune connexion : chaque fichier contient tout ce qu'il lui faut.
+
+| Fichier | Contenu |
+|---|---|
+| `Tank.html` | Le jeu : à deux sur le même écran, contre un bot (4 niveaux) ou contre votre IA |
+| `Entrainement.html` | 16 arènes où un réseau apprend à jouer, réglages modifiables en direct |
+| `Cours.html` | Les paramètres d'un réseau, un par un : taille, entraînement, quantification, puce et roofline |
+
+Il faut un navigateur récent (Edge, Chrome ou Firefox). Votre IA et vos essais sont gardés dans ce navigateur, sur votre PC.
+
+## Organisation
+
+```
+Tank.html, Entrainement.html, Cours.html   pages prêtes à l'emploi, produites par construire.py
+construire.py                              assemble ces pages à partir de src
+src/                                       le code
+  sim.js, bot.js                           règles du jeu, bots
+  nn.c                                     calculs du réseau de neurones, en C
+  nn-wasm.js                               nn.c compilé en WebAssembly (fichier produit)
+  noyau.js, layers.js, net.js              couches du réseau, qui appellent le C
+  trainer.js, cours-worker.js              entraînements, en arrière-plan
+  view3d.js, hud.js, arena2d.js            affichage
+version-python/                            version d'origine, tout en JavaScript, servie par Python
+```
+
+## Modifier
+
+Changez un fichier de `src`, puis relancez :
+
+```
+py construire.py
+```
+
+Après une modification de `nn.c`, il faut aussi le recompiler. Le compilateur s'installe une seule fois :
+
+```
+py -m pip install ziglang
+py construire.py --c
+```
+
+## Pourquoi du C ?
+
+Le profil de la première version montrait que 85 à 95 % du temps d'entraînement passait dans les multiplications du réseau. Seule cette partie est donc en C, compilée en WebAssembly avec les instructions SIMD du processeur :
+
+- toutes les couches se ramènent à un produit de matrices, calculé par blocs de 4 × 8 qui tiennent dans les registres ;
+- les poids sont recopiés par panneaux pour rester dans le cache ;
+- une seconde variante utilise les multiplications-additions fusionnées (FMA) si le navigateur les accepte.
+
+Mesures sur un portable (Core i5-8265U), avant et après :
+
+| | Version Python | Cette version |
+|---|---|---|
+| Cours, réseau par défaut, 20 epochs | 28 s | 3 s |
+| Cours, LeNet2 | 82 s | 6 s |
+| Cours, MLP | 93 s | 3 s |
+| Cours, MINICNN | 123 s | 8 s |
+| Entraînement par récompenses | 650 décisions/s | 5 200 décisions/s |
+| Entraînement par imitation | 610 décisions/s | 4 300 décisions/s |
+| Jeu 3D, objets dessinés par image | 70 | 18 |
+
+## Version Python
+
+`version-python` contient la version d'origine, inchangée. Elle se lance avec `version-python/lancer.bat` (Python 3 nécessaire) et s'ouvre sur `http://127.0.0.1:8000`, accessible uniquement depuis votre PC.
+
+## Bibliothèque utilisée
+
+[three.js](https://threejs.org), licence MIT (`src/vendor/three-LICENSE.txt`).

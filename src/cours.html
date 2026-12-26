@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cours : IA embarquée sur un tank</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='3' width='11' height='10' rx='2' fill='%231f7a78'/%3E%3Crect x='7' y='7' width='9' height='2' fill='%23123f3e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="cours.css">
+</head>
+<body class="cours">
+  <header class="top">
+    <h1>Cours</h1>
+    <nav id="tabs" role="tablist" aria-label="Chapitres"></nav>
+    <p class="links"><a href="train.html">Entraînement</a> <a href="index.html">Jeu</a></p>
+  </header>
+
+  <main class="lesson" id="lesson"></main>
+
+  <aside class="bench" aria-label="Banc d'essai">
+    <div class="arena-head">
+      <span class="who" id="who"></span>
+      <label>Adversaire <select id="opponent"></select></label>
+      <button id="speed" type="button" aria-label="Vitesse de l'arène">× 1</button>
+    </div>
+    <canvas id="arena" aria-label="Le tank piloté par votre réseau"></canvas>
+    <p class="note" id="note" role="status"></p>
+    <div class="run">
+      <button id="run" type="button">Entraîner</button>
+      <div class="progress" id="progress" hidden><i></i><span></span></div>
+    </div>
+    <dl class="figures">
+      <div><dt>Paramètres</dt><dd id="fig-size"></dd></div>
+      <div><dt>Poids en FP32</dt><dd id="fig-bytes"></dd></div>
+      <div><dt>Opérations</dt><dd id="fig-ops"></dd></div>
+      <div class="result"><dt>Exactitude (test)</dt><dd id="fig-acc">–</dd></div>
+      <div class="result"><dt>Manches gagnées</dt><dd id="fig-exam">–</dd></div>
+    </dl>
+    <section class="panel" id="panel"></section>
+  </aside>
+
+  <div class="tooltip" id="tooltip" hidden></div>
+
+  <script src="sim.js"></script>
+  <script src="bot.js"></script>
+  <script src="agent.js"></script>
+  <script src="nn-wasm.js"></script>
+  <script src="noyau.js"></script>
+  <script src="layers.js"></script>
+  <script src="arena2d.js"></script>
+  <script src="puce.js"></script>
+  <script src="cours-textes.js"></script>
+  <script src="cours.js"></script>
+</body>
+</html>
