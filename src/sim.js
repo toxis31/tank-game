@@ -228,6 +228,13 @@ function updateTank(t, dt) {
     if (t.rapid === 0) updateHud();
   }
 
+  if (game.heavy) { // conduite réaliste, voir conduite.js
+    driveHeavy(t, input, dt);
+    const shots = t.shots;
+    if (input.fire) fire(t);
+    if (t.shots > shots) kickHeavy(t);
+    return;
+  }
   t.angle += input.turn * TANK.turn * dt;
   t.turret += (input.aim || 0) * TANK.aimTurn * dt; // le bot tire dans l'axe du châssis
   if (input.drive) {

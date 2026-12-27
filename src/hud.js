@@ -15,6 +15,21 @@ function setThirdPerson(on) {
   localStorage.setItem("tank-view", on ? "3" : "1");
 }
 
+// Direction du regard. En conduite réaliste, la tourelle la rattrape avec du retard.
+const viewAngle = t => t.look === undefined ? gunAngle(t) : t.look + t.glance;
+
+// Point que suit la caméra extérieure : un peu en retard sur un char lourd.
+const anchors = [{}, {}];
+function cameraAnchor(t) {
+  const a = anchors[t.id], now = performance.now(), dt = Math.min(0.1, (now - (a.time || 0)) / 1000);
+  a.time = now;
+  const snap = t.look === undefined || calmMotion || !(span(t.x - a.x, t.y - a.y) < 80);
+  const k = snap ? 1 : 1 - Math.exp(-dt * 9);
+  a.x = snap ? t.x : a.x + (t.x - a.x) * k;
+  a.y = snap ? t.y : a.y + (t.y - a.y) * k;
+  return a;
+}
+
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
   if (game.state === "menu") return [{ x: 0, y: 0, w, h, tank: null }];
@@ -61,12 +76,21 @@ function drawHud(v, split) {
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
     const aim = v.aim || { x: v.w / 2, y: v.h / 2 };
-    drawCrosshair(aim.x, aim.y, t);
+    if (v.look) { // croix : le regard ; cercle : là où pointe vraiment le canon
+      drawCrosshair(v.look.x, v.look.y, t);
+      drawGunCircle(aim, t);
+    } else drawCrosshair(aim.x, aim.y, t);
+    if (t.look !== undefined) {
+      const speed = `${Math.round(span(t.vx, t.vy) * 0.35)} km/h`;
+      if (isTouch()) drawText(speed, v.w / 2, 24, 14, "#f1ead6", "center");
+      else drawText(speed, thirdPerson ? 16 : 112, v.h - 22, 18, "#f1ead6", "left");
+    }
     if (thirdPerson) { /* le châssis se voit directement */ }
     else if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
     else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
+  if (prefs.fps && t.id === 0) drawText(`${shownFps} images/s`, 16, isTouch() ? 74 : split ? 50 : 24, 14, "#f1ead6", "left");
   if (split) drawText(`Joueur ${t.id + 1}`, 16, 24, 18, COLORS[t.id].light, "left");
   if (game.state === "countdown") drawBanner(v, `Manche ${game.round}`);
   if (game.state === "roundEnd") drawBanner(v, game.banner);
@@ -125,6 +149,17 @@ function drawCrosshair(x, y, t) {
   }
 }
 
+function drawGunCircle({ x, y }, t) {
+  const aligned = Math.abs(angleDiff(gunAngle(t), t.look)) < 0.02;
+  for (const [color, width] of [["rgb(35 38 31 / 0.75)", 5], [aligned ? "#8fe07a" : "#ffb347", 2]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
 function drawHurt(v, strength) {
   const g = ctx.createRadialGradient(v.w / 2, v.h / 2, v.h * 0.35, v.w / 2, v.h / 2, v.w * 0.62);
   g.addColorStop(0, "rgb(190 40 20 / 0)");
@@ -144,9 +179,10 @@ function drawHullGauge(x, y, t, scale = 1) {
   ctx.fill();
   ctx.rotate(-Math.PI / 2);
   ctx.save();
-  ctx.rotate(-t.turret);
+  ctx.rotate(t.angle - viewAngle(t));
   drawMiniTank(ctx, t, 1.15);
   ctx.restore();
+  ctx.rotate(gunAngle(t) - viewAngle(t));
   ctx.fillStyle = "#fffbe9";
   ctx.fillRect(0, -2, 34, 4);
   ctx.beginPath();
@@ -176,7 +212,7 @@ function drawRadar(v) {
   for (const b of game.bonuses) dot(b.x, b.y, 16, BONUS_COLORS[b.kind]);
 
   if (v.tank.hp > 0) { // champ de vision
-    const a = gunAngle(v.tank);
+    const a = viewAngle(v.tank);
     ctx.fillStyle = "rgb(255 251 233 / 0.4)";
     ctx.beginPath();
     ctx.moveTo(v.tank.x, v.tank.y);

@@ -24,11 +24,13 @@ const keys = new Set();
 const touchInput = { turn: 0, drive: 0, fire: false }; // rempli par touch.js
 function releaseKeys() {
   keys.clear();
+  setGlancing(false);
   if (isTouch()) releaseTouch();
 }
 
 function startMatch() {
   game.bots = [null, makeOpponent()];
+  setHeavy(prefs.heavy);
   game.scores = [0, 0];
   game.round = 0;
   startRound();
@@ -215,6 +217,11 @@ function changeView(third) {
 }
 $("third-person").checked = thirdPerson;
 $("third-person").addEventListener("change", e => changeView(e.target.checked));
+$("drive-mode").addEventListener("change", e => {
+  prefs.heavy = e.target.value === "realiste";
+  setHeavy(prefs.heavy);
+  savePrefs();
+});
 
 // ---------- Souris (toujours pour le joueur 1) ----------
 let sensitivity = Number(localStorage.getItem("tank-sensitivity")) || 1;
@@ -236,7 +243,7 @@ addEventListener("mousemove", e => {
   const aiming = game.state === "countdown" || game.state === "play";
   if (!aiming || game.paused || game.bots[0]) return;
   // Certains navigateurs envoient parfois un saut énorme : on le limite.
-  game.tanks[0].turret += clamp(e.movementX, -200, 200) * MOUSE_SPEED * sensitivity;
+  aimBy(game.tanks[0], clamp(e.movementX, -200, 200) * MOUSE_SPEED * sensitivity);
 });
 $("arena").addEventListener("mousedown", e => {
   if (!$("overlay").hidden || e.button !== 0) return;
@@ -252,13 +259,13 @@ document.addEventListener("pointerlockchange", () => {
 });
 
 addEventListener("keydown", e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || $("reglages").open) return;
   const inMenu = !$("overlay").hidden;
   const key = e.key.toLowerCase();
   if (!inMenu && GAME_KEYS.has(e.code)) {
     e.preventDefault();
     keys.add(e.code);
-  } else if (inMenu && e.code === "Enter" && e.target !== $("quit")) {
+  } else if (inMenu && e.code === "Enter" && ![$("quit"), $("open-settings")].includes(e.target)) {
     // Les autres touches gardent leur rôle normal : flèches et Espace
     // servent à choisir l'adversaire au clavier.
     e.preventDefault();
@@ -268,11 +275,16 @@ addEventListener("keydown", e => {
     else pause();
   } else if (key === "v" && !e.repeat) {
     changeView(!thirdPerson);
+  } else if (key === "c" && game.heavy && !inMenu) {
+    setGlancing(true);
   } else if (key === "m" && !e.repeat) {
     toggleSound();
   }
 });
-addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("keyup", e => {
+  keys.delete(e.code);
+  if (e.key.toLowerCase() === "c") setGlancing(false);
+});
 addEventListener("blur", pause);
 $("action").addEventListener("click", runAction);
 $("quit").addEventListener("click", showMenu);

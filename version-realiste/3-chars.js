@@ -220,7 +220,9 @@ function syncTanks(dt, time) {
     const target = calmMotion ? 0 : clamp((speed - live.speed) * 0.0022, -0.05, 0.05) + t.recoil * 0.03 * Math.cos(t.turret);
     live.pitch += (target - live.pitch) * Math.min(1, dt * 9);
     live.speed += (speed - live.speed) * Math.min(1, dt * 5);
-    live.hull.rotation.z = live.pitch;
+    const heavy = t.look !== undefined && !calmMotion;
+    live.hull.rotation.z = heavy ? t.pitch : live.pitch;
+    live.hull.rotation.x = heavy ? t.roll : 0;
     Object.assign(live, { x: t.x, y: t.y, angle: t.angle });
     live.turret.rotation.y = -t.turret;
     live.barrel.position.x = -5 * t.recoil;

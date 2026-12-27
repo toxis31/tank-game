@@ -52,7 +52,8 @@ const puffMesh = (() => {
 const SMOKE = [0.34, 0.31, 0.28], DUST = [0.5, 0.39, 0.26], SOOT = [0.045, 0.042, 0.04], BRICK = [0.36, 0.2, 0.14], WHITE = [0.6, 0.57, 0.52];
 const spray = (v, s) => v + (Math.random() - 0.5) * s;
 function puff(x, y, z, { vx = 0, vy = 0, vz = 0, life = 1, size = 8, grow = 10, color = SMOKE, alpha = 0.5, glow = 0, drag = 2, lift = 0, fire = false }) {
-  if (puffs.length >= MAX_PUFFS) puffs.shift();
+  if (graphics.effects === 0 && Math.random() < 0.6) return;
+  if (puffs.length >= [140, 380, MAX_PUFFS][graphics.effects]) puffs.shift();
   puffs.push({ x, y, z, vx, vy, vz, life, total: life, size, grow, color, alpha, glow, drag, lift, fire, turn: Math.random() * 6.3, spin: (Math.random() - 0.5) * 1.2 });
 }
 

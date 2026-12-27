@@ -54,9 +54,10 @@ function speckle(g, w, h, count, colors, grain = 1) {
 }
 
 // ---------- Décor ----------
+let sun;
 function buildScenery() {
   scene.add(new THREE.HemisphereLight("#dfe9f2", "#a98f5e", 1.9));
-  const sun = new THREE.DirectionalLight("#ffe2b0", 2.6);
+  sun = new THREE.DirectionalLight("#ffe2b0", 2.6);
   sun.position.set(W / 2 - 420, 620, H / 2 - 520);
   sun.target.position.set(W / 2, 0, H / 2);
   sun.castShadow = true;
@@ -286,6 +287,9 @@ function syncTanks() {
     for (const m of [live, wreck]) {
       m.hull.position.set(t.x, 0, t.y);
       m.hull.rotation.y = -t.angle;
+      const sway = t.look !== undefined && !calmMotion;
+      m.hull.rotation.z = sway ? t.pitch : 0;
+      m.hull.rotation.x = sway ? t.roll : 0;
     }
     live.turret.rotation.y = -t.turret;
     live.barrel.position.x = -5 * t.recoil;
@@ -379,11 +383,11 @@ function placeCamera(tank, time) {
     camera.lookAt(W / 2, 0, H / 2);
     return;
   }
-  const gaze = gunAngle(tank), chase = thirdPerson ? chaseView() : null;
+  const gaze = viewAngle(tank), chase = thirdPerson ? chaseView() : null, at = chase ? cameraAnchor(tank) : tank;
   // Caméra à `back` derrière le tank et `up` de haut, qui regarde un point à `ahead` devant lui.
   const aimCamera = (back, up, ahead, height) => {
-    camera.position.set(tank.x - Math.cos(gaze) * back, up, tank.y - Math.sin(gaze) * back);
-    camera.lookAt(tank.x + Math.cos(gaze) * ahead, height, tank.y + Math.sin(gaze) * ahead);
+    camera.position.set(at.x - Math.cos(gaze) * back, up, at.y - Math.sin(gaze) * back);
+    camera.lookAt(at.x + Math.cos(gaze) * ahead, height, at.y + Math.sin(gaze) * ahead);
   };
   if (tank.hp <= 0) { // détruit : la vue s'élève derrière l'épave
     const rise = calmMotion ? 1 : clamp((ROUND_PAUSE - game.timer) / 1.2, 0, 1);
@@ -419,8 +423,9 @@ function cutWallsBehind(tank, gaze, distance) {
 
 // Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
 const impact = new THREE.Vector3();
-function aimOnScreen(v) {
-  const t = v.tank, gaze = gunAngle(t), foe = game.tanks[1 - t.id];
+function aimOnScreen(v, gaze) {
+  const t = v.tank, foe = game.tanks[1 - t.id], off = angleDiff(gaze, viewAngle(t));
+  if (Math.abs(off) > 0.75) return { x: off > 0 ? v.w - 22 : 22, y: v.h / 2 }; // hors du champ : au bord
   let reach = 20;
   for (; reach < 1200; reach += 6) {
     const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
@@ -428,7 +433,7 @@ function aimOnScreen(v) {
   }
   camera.updateMatrixWorld();
   impact.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
-  return { x: (impact.x + 1) / 2 * v.w, y: (1 - impact.y) / 2 * v.h };
+  return { x: (impact.x + 1) / 2 * v.w, y: thirdPerson ? (1 - impact.y) / 2 * v.h : v.h / 2 };
 }
 
 function setLens(aspect) {
@@ -440,15 +445,20 @@ function setLens(aspect) {
 }
 
 // ---------- Rendu ----------
-let shownWidth = 0, shownHeight = 0, shownRatio = 0;
+let shownWidth = 0, shownHeight = 0, shownVersion = -1;
 
 function render(views, width, height) {
-  // Un téléphone a beaucoup de pixels et peu de puissance : on en calcule moins.
-  const finest = document.body.classList.contains("touch") ? 1.5 : 2;
-  const ratio = Math.min(finest, devicePixelRatio), time = performance.now() / 1000;
-  if (width !== shownWidth || height !== shownHeight || ratio !== shownRatio) {
-    [shownWidth, shownHeight, shownRatio] = [width, height, ratio];
-    renderer.setPixelRatio(ratio);
+  const time = performance.now() / 1000;
+  watchFrame();
+  if (width !== shownWidth || height !== shownHeight || graphics.version !== shownVersion) {
+    [shownWidth, shownHeight, shownVersion] = [width, height, graphics.version];
+    renderer.setPixelRatio(Math.min(devicePixelRatio, graphics.scale / 100 * 1.6));
+    const size = SHADOW_SIZE[graphics.shadows];
+    sun.castShadow = size > 0;
+    if (size && sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
     renderer.setSize(width, height, false);
   }
   if (game.tracksChanged) { tracksTexture.needsUpdate = true; game.tracksChanged = false; }
@@ -465,7 +475,9 @@ function render(views, width, height) {
     renderer.setScissor(v.x, bottom, v.w, v.h);
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
-    v.aim = thirdPerson && v.tank && v.tank.hp > 0 ? aimOnScreen(v) : null;
+    const alive = v.tank && v.tank.hp > 0, heavy = alive && v.tank.look !== undefined;
+    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank)) : null;
+    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank)) : null;
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
     const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
     if (own) own.live.shell.visible = own.shield.visible = false;

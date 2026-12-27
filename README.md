@@ -22,7 +22,7 @@ Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucun
 |---|---|
 | `Tank.html` | Le jeu : à deux sur le même écran, contre un bot (4 niveaux) ou contre votre IA |
 | `Entrainement.html` | 16 arènes où un réseau apprend à jouer, réglages modifiables en direct |
-| `version-realiste/Tank-realiste.html` | Le même jeu avec des graphismes réalistes |
+| `version-realiste/Tank-realiste.html` | Le même jeu avec des graphismes réalistes et une conduite plus lourde |
 | `Cours.html` | Les paramètres d'un réseau, un par un, et leur effet sur la façon de jouer : taille, entraînement, quantification, puce et roofline, style de jeu |
 
 Il faut un navigateur récent (Edge, Chrome ou Firefox). Votre IA et vos essais sont gardés dans ce navigateur, sur votre PC.

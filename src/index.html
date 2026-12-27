@@ -71,13 +71,8 @@
               <p class="fingers"><span class="dot repair"></span>répare <span class="dot rapid"></span>tir rapide <span class="dot shield"></span>bouclier</p>
             </div>
           </div>
-          <div class="options">
-            <label class="sensitivity">Sensibilité de la visée
-              <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
-            </label>
-            <label class="sensitivity"><input type="checkbox" id="third-person">Vue à la 3e personne</label>
-          </div>
           <button id="action" type="button">Jouer</button>
+          <button id="open-settings" type="button" class="secondary">Réglages</button>
           <a class="train-link" href="train.html">Entraîner une IA</a>
           <a class="train-link" href="cours.html">Cours</a>
           <a class="train-link" href="realiste.html">Version réaliste</a>
@@ -93,6 +88,33 @@
       <span class="keys"><kbd>P</kbd> pause <kbd>V</kbd> changer de vue <kbd>M</kbd> <span id="sound">couper le son</span></span>
     </footer>
   </main>
+  <dialog id="reglages" aria-labelledby="reglages-title">
+    <h2 id="reglages-title">Réglages</h2>
+    <h3>Jeu</h3>
+    <label><span>Vue à la 3e personne</span><input type="checkbox" id="third-person"></label>
+    <label><span>Conduite</span>
+      <select id="drive-mode"><option value="arcade">Arcade</option><option value="realiste">Réaliste</option></select>
+    </label>
+    <p>Réaliste : le char a de l'inertie et la tourelle suit votre regard avec du retard. La croix montre où vous regardez, le cercle où pointe le canon.<span class="keyboard"> Maintenez <kbd>C</kbd> pour regarder autour de vous.</span></p>
+    <label><span>Sensibilité de la visée</span><input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1"></label>
+    <h3>Image</h3>
+    <label><span>Qualité</span>
+      <select id="quality">
+        <option value="auto">Automatique</option><option value="0">Minimale</option><option value="1">Basse</option>
+        <option value="2">Moyenne</option><option value="3">Haute</option><option value="4">Ultra</option><option value="perso">Personnalisée</option>
+      </select>
+    </label>
+    <p id="quality-now"></p>
+    <label><span>Finesse <output id="q-scale-out"></output></span><input type="range" id="q-scale" min="40" max="200" step="5"></label>
+    <label><span>Ombres</span>
+      <select id="q-shadows"><option value="0">Aucune</option><option value="1">Simples</option><option value="2">Fines</option><option value="3">Très fines</option></select>
+    </label>
+    <label class="only-real"><span>Effets</span>
+      <select id="q-effects"><option value="0">Réduits</option><option value="1">Normaux</option><option value="2">Complets</option></select>
+    </label>
+    <label><span>Afficher les images par seconde</span><input type="checkbox" id="show-fps"></label>
+    <button id="close-settings" type="button">Fermer</button>
+  </dialog>
   <script src="sim.js"></script>
   <script src="bot.js"></script>
   <script src="nn-wasm.js"></script>
@@ -100,7 +122,9 @@
   <script src="layers.js"></script>
   <script src="net.js"></script>
   <script src="agent.js"></script>
+  <script src="conduite.js"></script>
   <script src="arena2d.js"></script>
+  <script src="reglages.js"></script>
   <script src="hud.js"></script>
   <script src="game.js"></script>
   <script src="touch.js"></script>

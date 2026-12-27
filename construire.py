@@ -87,6 +87,7 @@ def build_page(source, target, view=None):
     html = re.sub(r'<script type="module" src="(.*?)"></script>',
                   lambda m: f'<script type="module">\n{in_script(module(view or read(m.group(1))))}</script>', html)
     if view:  # memes regles, memes menus ; seuls l'affichage 3D et les liens changent
+        html = html.replace("<body>", '<body class="realiste">')
         html = html.replace("<title>Duel de tanks", "<title>Duel de tanks, version réaliste")
         html = html.replace('href="realiste.html">Version réaliste', 'href="../Tank.html">Version d\'origine')
     for old, new in PAGES.items():

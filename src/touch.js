@@ -34,7 +34,7 @@ function moveStick(finger, x, y) {
   dy /= length;
   $("knob").style.transform = `translate(${dx * STICK_REACH}px, ${dy * STICK_REACH}px)`;
   touchInput.turn = Math.abs(dx) < DEAD_ZONE ? 0 : dx;
-  touchInput.drive = Math.abs(dy) < DRIVE_ZONE ? 0 : -Math.sign(dy);
+  touchInput.drive = Math.abs(dy) < DRIVE_ZONE ? 0 : game.heavy ? -dy : -Math.sign(dy);
 }
 
 const pad = $("pad");
@@ -62,7 +62,7 @@ pad.addEventListener("pointermove", e => {
   if (finger.role === "stick") { moveStick(finger, e.clientX, e.clientY); return; }
   // Le doigt qui tire peut aussi viser en glissant.
   if (!game.paused && (game.state === "countdown" || game.state === "play")) {
-    game.tanks[0].turret += (e.clientX - finger.x) * TOUCH_SPEED * sensitivity;
+    aimBy(game.tanks[0], (e.clientX - finger.x) * TOUCH_SPEED * sensitivity);
   }
   finger.x = e.clientX;
   finger.y = e.clientY;
@@ -83,8 +83,12 @@ function liftFinger(e) {
 }
 pad.addEventListener("pointerup", liftFinger);
 pad.addEventListener("pointercancel", liftFinger);
-$("pause").addEventListener("click", pause);
-$("change-view").addEventListener("click", () => changeView(!thirdPerson));
+// Un deuxième doigt ne produit pas de « click » : ces boutons répondent donc au doigt levé,
+// pour marcher aussi pendant que l'autre pouce conduit.
+for (const [id, act] of [["pause", pause], ["change-view", () => changeView(!thirdPerson)]]) {
+  $(id).addEventListener("pointerup", act);
+  $(id).addEventListener("click", e => { if (e.detail === 0) act(); }); // clavier
+}
 
 // Plein écran, couché si le téléphone l'accepte (l'iPhone refuse : le jeu reste jouable ainsi).
 async function enterFullscreen() {

@@ -1,5 +1,5 @@
 // ---------- Scène, ciel et lumière ----------
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("view"), antialias: false, powerPreference: "high-performance" });
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("view"), antialias: graphics.effects === 0, powerPreference: "high-performance" });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // une seule fois par image, même en écran partagé
@@ -7,6 +7,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.localClippingEnabled = true;
 
+const extras = []; // petits décors, cachés quand les effets sont réduits
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HAZE, 150, 4300);
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 9000);
@@ -250,6 +251,7 @@ function rockGeometry(detail) {
   };
   const grass = instances(cross, straw, 420, false);
   grass.receiveShadow = true;
+  extras.push(grass);
   for (let i = 0; i < 420; i++) {
     const inside = i < 150, x = inside ? rnd() * W : between(-500, W + 500), z = inside ? rnd() * H : between(-500, H + 500), s = inside ? between(2, 4.5) : between(5, 12);
     put(grass, i, x, groundHeight(x, z) - 0.2, z, 0, rnd() * 6.3, 0, s * 1.3, s, s * 1.3);

@@ -124,10 +124,21 @@ kbd {
 
 .train-link { margin-left: 16px; color: var(--ink); font-size: 16px; }
 
-.sensitivity { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; font-size: 15px; }
-.sensitivity input { width: 170px; accent-color: var(--ink); }
-.sensitivity input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
-.options { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 28px; }
+#reglages {
+  width: min(460px, 94vw); max-height: 94dvh; margin: auto; padding: 20px 26px; overflow: auto;
+  border: 0; border-radius: 8px; background: var(--panel); color: var(--ink);
+}
+#reglages::backdrop { background: rgb(35 38 31 / 0.6); }
+#reglages h2 { font-size: 26px; }
+#reglages h3 { margin-top: 16px; font-size: 18px; }
+#reglages label { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; font-size: 15px; }
+#reglages p { font-size: 14px; color: #55564a; }
+#reglages select { padding: 7px 10px; border: 1px solid #8d8a75; border-radius: 6px; background: #fffbee; color: var(--ink); font: inherit; }
+#reglages input { accent-color: var(--ink); }
+#reglages input[type="range"] { width: 170px; }
+#reglages input[type="checkbox"] { width: 20px; height: 20px; margin: 0; }
+#reglages output { font-variant-numeric: tabular-nums; color: #55564a; }
+body:not(.realiste) .only-real { display: none; }
 
 button {
   margin-top: 18px;
@@ -140,7 +151,7 @@ button {
   cursor: pointer;
 }
 button:hover { background: #3d4236; }
-button.secondary { margin-left: 8px; background: none; color: var(--ink); box-shadow: inset 0 0 0 1px #8d8a75; }
+button.secondary { margin-left: 8px; padding: 11px 22px; background: none; color: var(--ink); box-shadow: inset 0 0 0 1px #8d8a75; }
 button.secondary:hover { background: #e2d9bf; }
 button:focus-visible { outline: 3px solid var(--rapid); outline-offset: 3px; }
 
@@ -185,7 +196,7 @@ footer {
 .touch .card h1 { font-size: 28px; }
 .touch .opponent { margin-top: 12px; }
 .touch .opponent span { padding: 10px 14px; }
-.touch .controls, .touch .sensitivity { margin-top: 12px; }
+.touch .controls { margin-top: 12px; }
 .touch .train-link { display: inline-block; margin: 14px 0 0 14px; padding: 6px 0; }
 
 .touch .pad {
@@ -222,9 +233,9 @@ footer {
   .touch .card { width: min(720px, 96%); padding: 10px 20px; }
   .touch .card h1 { font-size: 24px; margin-bottom: 2px; }
   .touch .opponent { margin-top: 6px; }
-  .touch .opponent legend, .touch .options:has(~ #quit[hidden]) { display: none; } /* les options restent dans la pause */
+  .touch .opponent legend { display: none; }
   .touch .opponent span { padding: 8px 14px; }
-  .touch .controls, .touch .sensitivity { margin-top: 8px; }
+  .touch .controls { margin-top: 8px; }
   .touch .controls p { margin-top: 2px; font-size: 14px; }
   .touch .controls h3 { font-size: 16px; margin-bottom: 2px; }
   .touch .card button { margin-top: 8px; }
@@ -296,13 +307,8 @@ footer {
               <p class="fingers"><span class="dot repair"></span>répare <span class="dot rapid"></span>tir rapide <span class="dot shield"></span>bouclier</p>
             </div>
           </div>
-          <div class="options">
-            <label class="sensitivity">Sensibilité de la visée
-              <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
-            </label>
-            <label class="sensitivity"><input type="checkbox" id="third-person">Vue à la 3e personne</label>
-          </div>
           <button id="action" type="button">Jouer</button>
+          <button id="open-settings" type="button" class="secondary">Réglages</button>
           <a class="train-link" href="Entrainement.html">Entraîner une IA</a>
           <a class="train-link" href="Cours.html">Cours</a>
           <a class="train-link" href="version-realiste/Tank-realiste.html">Version réaliste</a>
@@ -318,6 +324,33 @@ footer {
       <span class="keys"><kbd>P</kbd> pause <kbd>V</kbd> changer de vue <kbd>M</kbd> <span id="sound">couper le son</span></span>
     </footer>
   </main>
+  <dialog id="reglages" aria-labelledby="reglages-title">
+    <h2 id="reglages-title">Réglages</h2>
+    <h3>Jeu</h3>
+    <label><span>Vue à la 3e personne</span><input type="checkbox" id="third-person"></label>
+    <label><span>Conduite</span>
+      <select id="drive-mode"><option value="arcade">Arcade</option><option value="realiste">Réaliste</option></select>
+    </label>
+    <p>Réaliste : le char a de l'inertie et la tourelle suit votre regard avec du retard. La croix montre où vous regardez, le cercle où pointe le canon.<span class="keyboard"> Maintenez <kbd>C</kbd> pour regarder autour de vous.</span></p>
+    <label><span>Sensibilité de la visée</span><input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1"></label>
+    <h3>Image</h3>
+    <label><span>Qualité</span>
+      <select id="quality">
+        <option value="auto">Automatique</option><option value="0">Minimale</option><option value="1">Basse</option>
+        <option value="2">Moyenne</option><option value="3">Haute</option><option value="4">Ultra</option><option value="perso">Personnalisée</option>
+      </select>
+    </label>
+    <p id="quality-now"></p>
+    <label><span>Finesse <output id="q-scale-out"></output></span><input type="range" id="q-scale" min="40" max="200" step="5"></label>
+    <label><span>Ombres</span>
+      <select id="q-shadows"><option value="0">Aucune</option><option value="1">Simples</option><option value="2">Fines</option><option value="3">Très fines</option></select>
+    </label>
+    <label class="only-real"><span>Effets</span>
+      <select id="q-effects"><option value="0">Réduits</option><option value="1">Normaux</option><option value="2">Complets</option></select>
+    </label>
+    <label><span>Afficher les images par seconde</span><input type="checkbox" id="show-fps"></label>
+    <button id="close-settings" type="button">Fermer</button>
+  </dialog>
   <script>
 "use strict";
 
@@ -549,6 +582,13 @@ function updateTank(t, dt) {
     if (t.rapid === 0) updateHud();
   }
 
+  if (game.heavy) { // conduite réaliste, voir conduite.js
+    driveHeavy(t, input, dt);
+    const shots = t.shots;
+    if (input.fire) fire(t);
+    if (t.shots > shots) kickHeavy(t);
+    return;
+  }
   t.angle += input.turn * TANK.turn * dt;
   t.turret += (input.aim || 0) * TANK.aimTurn * dt; // le bot tire dans l'axe du châssis
   if (input.drive) {
@@ -1957,6 +1997,101 @@ class Teacher extends Bot {
   <script>
 "use strict";
 
+// Conduite réaliste, utilisée quand game.heavy est vrai : le char a du poids, et la tourelle
+// suit le regard à sa propre vitesse. sim.js l'appelle à la place de la conduite d'origine ;
+// l'entraînement des IA ne la connaît pas et garde les règles de base.
+// Vitesses en unités par seconde, angles en radians.
+const HEAVY = {
+  forward: 130, reverse: 70, // vitesses maximales
+  power: 150, brake: 280, roll: 150, // accélération, freinage, ralentissement sans accélérer
+  turn: 2.1, spin: 8,        // rotation du châssis, et sa mise en route
+  turret: 1.9, turretSpin: 14, // rotation de la tourelle, et sa mise en route
+  grip: 7,                   // plus petit : le char dérape davantage
+  spring: 90, damping: 8,    // suspension
+};
+
+const approach = (value, goal, step) => value + clamp(goal - value, -step, step);
+
+function startHeavy(t) {
+  Object.assign(t, { look: gunAngle(t), glance: 0, vx: 0, vy: 0, spin: 0, sway: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0 });
+}
+
+function setHeavy(on) {
+  game.heavy = on;
+  if (!on) for (const t of game.tanks) delete t.look;
+}
+
+// Le joueur tourne son regard (souris ou doigt).
+function aimBy(t, angle) {
+  if (!game.heavy) { t.turret += angle; return; }
+  if (t.look === undefined) startHeavy(t);
+  if (glancing) t.glance += angle;
+  else t.look += angle;
+}
+
+// Regarder autour de soi sans bouger la tourelle (touche C maintenue).
+let glancing = false;
+function setGlancing(on) {
+  glancing = on;
+  if (!on && game.tanks[0]) game.tanks[0].glance = 0;
+}
+
+function driveHeavy(t, input, dt) {
+  if (t.look === undefined) startHeavy(t);
+  const bot = !!game.bots[t.id];
+
+  // Châssis. Les bots visent avec lui : leur rotation démarre plus vite.
+  t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? 40 : HEAVY.spin) * dt);
+  t.angle += t.spin * dt;
+  const c = Math.cos(t.angle), s = Math.sin(t.angle);
+  const ahead = t.vx * c + t.vy * s, side = (t.vy * c - t.vx * s) * Math.exp(-HEAVY.grip * dt);
+  const top = input.drive < 0 ? HEAVY.reverse : HEAVY.forward;
+  const wish = input.drive * top * (1 - 0.3 * Math.abs(input.turn)); // tourner freine
+  let rate = HEAVY.roll;
+  if (input.drive && ahead * input.drive < 0) rate = HEAVY.brake;
+  else if (Math.abs(ahead) < Math.abs(wish)) rate = HEAVY.power * (1.3 - Math.abs(ahead) / top); // le moteur s'essouffle
+  const speed = approach(ahead, wish, rate * dt);
+
+  const oldX = t.x, oldY = t.y;
+  t.x += (speed * c - side * s) * dt;
+  t.y += (speed * s + side * c) * dt;
+  keepOutOfWalls(t);
+  t.vx = (t.x - oldX) / dt; // un mur arrête vraiment le char
+  t.vy = (t.y - oldY) / dt;
+  const moved = t.vx * c + t.vy * s;
+  if (Math.abs(speed - moved) > 45) t.pitchV -= Math.sign(speed) * 0.8; // choc
+  t.trail += span(t.vx, t.vy) * dt;
+  if (t.trail > 7) { t.trail = 0; stampTracks(t); }
+
+  // Tourelle : elle rattrape le regard, en compensant la rotation du châssis.
+  if (bot) t.look = gunAngle(t);
+  else {
+    t.look += (input.aim || 0) * TANK.aimTurn * dt;
+    const gap = angleDiff(t.look, gunAngle(t));
+    t.sway = approach(t.sway, clamp(gap * 10 - t.spin, -HEAVY.turret, HEAVY.turret), HEAVY.turretSpin * dt);
+    t.turret += t.sway * dt;
+  }
+
+  // Suspension : la caisse se cabre, pique et penche. Seulement visuel.
+  const push = clamp((moved - ahead) / dt, -400, 400);
+  t.pitchV += ((push * 0.00032 - t.pitch) * HEAVY.spring - t.pitchV * HEAVY.damping) * dt;
+  t.rollV += ((-moved * t.spin * 0.0002 - t.roll) * HEAVY.spring - t.rollV * HEAVY.damping) * dt;
+  t.pitch = clamp(t.pitch + t.pitchV * dt, -0.12, 0.12);
+  t.roll = clamp(t.roll + t.rollV * dt, -0.1, 0.1);
+}
+
+// Recul : le tir repousse le char et secoue la caisse.
+function kickHeavy(t) {
+  const gun = gunAngle(t);
+  t.vx -= Math.cos(gun) * 22;
+  t.vy -= Math.sin(gun) * 22;
+  t.pitchV += Math.cos(t.turret) * 0.75;
+  t.rollV -= Math.sin(t.turret) * 0.75;
+}
+</script>
+  <script>
+"use strict";
+
 // Dessins 2D partagés par le jeu, l'entraînement et le cours.
 
 function fitCanvas(canvas) {
@@ -2123,6 +2258,152 @@ function drawDecision(g, [turn, drive, fire], x, w, h) {
   <script>
 "use strict";
 
+// Réglages d'affichage, communs au jeu et à l'entraînement. Les vues 3D lisent `graphics`
+// et se remettent à jour quand graphics.version change.
+const REALISTIC = document.body.classList.contains("realiste"); // page du dossier version-realiste
+const PREFS_KEY = REALISTIC ? "tank-reglages-realiste" : "tank-reglages";
+
+// scale : finesse de l'image en %, shadows : 0 à 3, effects : 0 à 2
+const PRESETS = [
+  { name: "minimale", scale: 60, shadows: 0, effects: 0 },
+  { name: "basse", scale: 80, shadows: 1, effects: 0 },
+  { name: "moyenne", scale: 90, shadows: 1, effects: 1 },
+  { name: "haute", scale: 100, shadows: 2, effects: 2 },
+  { name: "ultra", scale: 150, shadows: 3, effects: 2 },
+];
+const SHADOW_SIZE = [0, 1024, 2048, 4096];
+
+// quality : "auto", numéro dans PRESETS, ou "perso" (détails dans custom)
+const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY))); } catch { /* illisible */ }
+const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+
+const graphics = { scale: 100, shadows: 2, effects: 2, version: 0 };
+const auto = { level: guessLevel(), factor: 1, time: 0, frames: 0, before: 0, useless: 0, settle: true, smooth: 0, climbs: 0 };
+let shownFps = 0;
+
+// Premier choix d'après le matériel ; la vitesse mesurée corrige ensuite.
+function guessLevel() {
+  const cores = navigator.hardwareConcurrency || 4, memory = navigator.deviceMemory || 4;
+  const phone = matchMedia("(pointer: coarse)").matches;
+  const level = phone ? (cores <= 4 || memory <= 3 ? 0 : 1) : cores <= 4 ? 2 : 3;
+  return REALISTIC ? level : Math.min(3, level + 1); // l'affichage d'origine est bien plus léger
+}
+
+function applyGraphics() {
+  const chosen = prefs.quality === "auto" ? PRESETS[auto.level]
+    : prefs.quality === "perso" && prefs.custom ? prefs.custom : PRESETS[prefs.quality] || PRESETS[2];
+  const factor = prefs.quality === "auto" ? auto.factor : 1;
+  Object.assign(graphics, { scale: chosen.scale * factor, shadows: chosen.shadows, effects: chosen.effects });
+  graphics.version++;
+}
+
+// Appelé à chaque image : mesure la vitesse et, en mode automatique, allège si ça peine.
+let lastFrame = 0;
+function watchFrame() {
+  const now = performance.now(), seconds = (now - lastFrame) / 1000;
+  lastFrame = now;
+  if (seconds > 0.25 || document.hidden) return; // onglet caché, chargement
+  auto.time += seconds;
+  if (++auto.frames < 50 && auto.time < 1) return;
+  const mean = auto.time / auto.frames;
+  shownFps = Math.round(1 / mean);
+  auto.time = auto.frames = 0;
+  if (prefs.quality !== "auto") return;
+  if (auto.settle) { auto.settle = false; return; } // juste après un changement, l'image saccade
+  if (mean < 1 / 42) {
+    auto.before = 0;
+    // Bien fluide depuis un moment : on retente un cran plus beau, deux fois au plus.
+    auto.smooth = mean < 1 / 55 ? auto.smooth + 1 : 0;
+    if (auto.smooth >= 5 && auto.climbs < 2 && (auto.factor < 1 || auto.level < guessLevel())) {
+      auto.climbs++;
+      auto.smooth = 0;
+      if (auto.factor < 1) auto.factor = 1;
+      else auto.level++;
+      auto.settle = true;
+      applyGraphics();
+      showPrefs();
+    }
+    return;
+  }
+  auto.smooth = 0;
+  // Alléger n'accélère rien (téléphone bridé à 30 images/s, par exemple) : on n'insiste pas.
+  if (auto.before && mean > auto.before * 0.95) auto.useless++;
+  else auto.useless = 0;
+  if (auto.useless >= 3) return;
+  auto.before = mean;
+  lighten(mean * 42);
+}
+
+// slow : combien de fois trop lent. Très lent, on descend tout de suite d'un cran.
+function lighten(slow) {
+  if (slow > 1.7 && auto.level > 0) { auto.level--; auto.factor = 1; }
+  else if (auto.factor > 0.65) auto.factor *= 0.85;
+  else if (auto.level > 0) { auto.level--; auto.factor = 1; }
+  else return;
+  auto.settle = true;
+  applyGraphics();
+  showPrefs();
+}
+
+// Mémoire graphique saturée : le navigateur coupe la 3D puis la relance, en plus léger.
+document.getElementById("view").addEventListener("webglcontextlost", () => {
+  prefs.quality = "auto";
+  auto.level = 0;
+  auto.factor = 1;
+  applyGraphics();
+  showPrefs();
+});
+
+// ---------- Fenêtre « Réglages » (page du jeu seulement) ----------
+const prefsBox = document.getElementById("reglages");
+const field = id => document.getElementById(id);
+
+function showPrefs() {
+  if (!prefsBox) return;
+  field("quality").value = String(prefs.quality);
+  field("q-scale").value = Math.round(graphics.scale);
+  field("q-scale-out").textContent = `${Math.round(graphics.scale)} %`;
+  field("q-shadows").value = graphics.shadows;
+  field("q-effects").value = graphics.effects;
+  field("show-fps").checked = prefs.fps;
+  field("drive-mode").value = prefs.heavy ? "realiste" : "arcade";
+  field("quality-now").textContent = prefs.quality === "auto"
+    ? `Choisie pour cet appareil : ${PRESETS[auto.level].name}. Elle baisse toute seule si le jeu ralentit.`
+    : "Si le jeu ralentit, baissez d'abord la finesse, puis les ombres.";
+}
+
+if (prefsBox) {
+  field("quality").addEventListener("change", e => {
+    const value = e.target.value;
+    if (value === "perso") prefs.custom = { scale: Math.round(graphics.scale), shadows: graphics.shadows, effects: graphics.effects };
+    if (value === "auto") Object.assign(auto, { level: guessLevel(), factor: 1, before: 0, useless: 0, settle: true, smooth: 0, climbs: 0 });
+    prefs.quality = value === "auto" || value === "perso" ? value : Number(value);
+    changed();
+  });
+  for (const [id, key] of [["q-scale", "scale"], ["q-shadows", "shadows"], ["q-effects", "effects"]]) {
+    field(id).addEventListener("input", e => { // toucher un détail passe en « personnalisée »
+      prefs.custom = { scale: Math.round(graphics.scale), shadows: graphics.shadows, effects: graphics.effects, [key]: Number(e.target.value) };
+      prefs.quality = "perso";
+      changed();
+    });
+  }
+  field("show-fps").addEventListener("change", e => { prefs.fps = e.target.checked; changed(); });
+  field("open-settings").addEventListener("click", () => { showPrefs(); prefsBox.showModal(); });
+  field("close-settings").addEventListener("click", () => prefsBox.close());
+}
+function changed() {
+  savePrefs();
+  applyGraphics();
+  showPrefs();
+}
+
+applyGraphics();
+showPrefs();
+</script>
+  <script>
+"use strict";
+
 // Affichage tête haute, dessiné par-dessus la 3D : viseur, radar, messages.
 const hudCanvas = document.getElementById("canvas");
 const ctx = hudCanvas.getContext("2d");
@@ -2136,6 +2417,21 @@ let thirdPerson = localStorage.getItem("tank-view") === "3";
 function setThirdPerson(on) {
   thirdPerson = on;
   localStorage.setItem("tank-view", on ? "3" : "1");
+}
+
+// Direction du regard. En conduite réaliste, la tourelle la rattrape avec du retard.
+const viewAngle = t => t.look === undefined ? gunAngle(t) : t.look + t.glance;
+
+// Point que suit la caméra extérieure : un peu en retard sur un char lourd.
+const anchors = [{}, {}];
+function cameraAnchor(t) {
+  const a = anchors[t.id], now = performance.now(), dt = Math.min(0.1, (now - (a.time || 0)) / 1000);
+  a.time = now;
+  const snap = t.look === undefined || calmMotion || !(span(t.x - a.x, t.y - a.y) < 80);
+  const k = snap ? 1 : 1 - Math.exp(-dt * 9);
+  a.x = snap ? t.x : a.x + (t.x - a.x) * k;
+  a.y = snap ? t.y : a.y + (t.y - a.y) * k;
+  return a;
 }
 
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
@@ -2184,12 +2480,21 @@ function drawHud(v, split) {
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
     const aim = v.aim || { x: v.w / 2, y: v.h / 2 };
-    drawCrosshair(aim.x, aim.y, t);
+    if (v.look) { // croix : le regard ; cercle : là où pointe vraiment le canon
+      drawCrosshair(v.look.x, v.look.y, t);
+      drawGunCircle(aim, t);
+    } else drawCrosshair(aim.x, aim.y, t);
+    if (t.look !== undefined) {
+      const speed = `${Math.round(span(t.vx, t.vy) * 0.35)} km/h`;
+      if (isTouch()) drawText(speed, v.w / 2, 24, 14, "#f1ead6", "center");
+      else drawText(speed, thirdPerson ? 16 : 112, v.h - 22, 18, "#f1ead6", "left");
+    }
     if (thirdPerson) { /* le châssis se voit directement */ }
     else if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
     else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
+  if (prefs.fps && t.id === 0) drawText(`${shownFps} images/s`, 16, isTouch() ? 74 : split ? 50 : 24, 14, "#f1ead6", "left");
   if (split) drawText(`Joueur ${t.id + 1}`, 16, 24, 18, COLORS[t.id].light, "left");
   if (game.state === "countdown") drawBanner(v, `Manche ${game.round}`);
   if (game.state === "roundEnd") drawBanner(v, game.banner);
@@ -2248,6 +2553,17 @@ function drawCrosshair(x, y, t) {
   }
 }
 
+function drawGunCircle({ x, y }, t) {
+  const aligned = Math.abs(angleDiff(gunAngle(t), t.look)) < 0.02;
+  for (const [color, width] of [["rgb(35 38 31 / 0.75)", 5], [aligned ? "#8fe07a" : "#ffb347", 2]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(x, y, 13, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
 function drawHurt(v, strength) {
   const g = ctx.createRadialGradient(v.w / 2, v.h / 2, v.h * 0.35, v.w / 2, v.h / 2, v.w * 0.62);
   g.addColorStop(0, "rgb(190 40 20 / 0)");
@@ -2267,9 +2583,10 @@ function drawHullGauge(x, y, t, scale = 1) {
   ctx.fill();
   ctx.rotate(-Math.PI / 2);
   ctx.save();
-  ctx.rotate(-t.turret);
+  ctx.rotate(t.angle - viewAngle(t));
   drawMiniTank(ctx, t, 1.15);
   ctx.restore();
+  ctx.rotate(gunAngle(t) - viewAngle(t));
   ctx.fillStyle = "#fffbe9";
   ctx.fillRect(0, -2, 34, 4);
   ctx.beginPath();
@@ -2299,7 +2616,7 @@ function drawRadar(v) {
   for (const b of game.bonuses) dot(b.x, b.y, 16, BONUS_COLORS[b.kind]);
 
   if (v.tank.hp > 0) { // champ de vision
-    const a = gunAngle(v.tank);
+    const a = viewAngle(v.tank);
     ctx.fillStyle = "rgb(255 251 233 / 0.4)";
     ctx.beginPath();
     ctx.moveTo(v.tank.x, v.tank.y);
@@ -2378,11 +2695,13 @@ const keys = new Set();
 const touchInput = { turn: 0, drive: 0, fire: false }; // rempli par touch.js
 function releaseKeys() {
   keys.clear();
+  setGlancing(false);
   if (isTouch()) releaseTouch();
 }
 
 function startMatch() {
   game.bots = [null, makeOpponent()];
+  setHeavy(prefs.heavy);
   game.scores = [0, 0];
   game.round = 0;
   startRound();
@@ -2569,6 +2888,11 @@ function changeView(third) {
 }
 $("third-person").checked = thirdPerson;
 $("third-person").addEventListener("change", e => changeView(e.target.checked));
+$("drive-mode").addEventListener("change", e => {
+  prefs.heavy = e.target.value === "realiste";
+  setHeavy(prefs.heavy);
+  savePrefs();
+});
 
 // ---------- Souris (toujours pour le joueur 1) ----------
 let sensitivity = Number(localStorage.getItem("tank-sensitivity")) || 1;
@@ -2590,7 +2914,7 @@ addEventListener("mousemove", e => {
   const aiming = game.state === "countdown" || game.state === "play";
   if (!aiming || game.paused || game.bots[0]) return;
   // Certains navigateurs envoient parfois un saut énorme : on le limite.
-  game.tanks[0].turret += clamp(e.movementX, -200, 200) * MOUSE_SPEED * sensitivity;
+  aimBy(game.tanks[0], clamp(e.movementX, -200, 200) * MOUSE_SPEED * sensitivity);
 });
 $("arena").addEventListener("mousedown", e => {
   if (!$("overlay").hidden || e.button !== 0) return;
@@ -2606,13 +2930,13 @@ document.addEventListener("pointerlockchange", () => {
 });
 
 addEventListener("keydown", e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || $("reglages").open) return;
   const inMenu = !$("overlay").hidden;
   const key = e.key.toLowerCase();
   if (!inMenu && GAME_KEYS.has(e.code)) {
     e.preventDefault();
     keys.add(e.code);
-  } else if (inMenu && e.code === "Enter" && e.target !== $("quit")) {
+  } else if (inMenu && e.code === "Enter" && ![$("quit"), $("open-settings")].includes(e.target)) {
     // Les autres touches gardent leur rôle normal : flèches et Espace
     // servent à choisir l'adversaire au clavier.
     e.preventDefault();
@@ -2622,11 +2946,16 @@ addEventListener("keydown", e => {
     else pause();
   } else if (key === "v" && !e.repeat) {
     changeView(!thirdPerson);
+  } else if (key === "c" && game.heavy && !inMenu) {
+    setGlancing(true);
   } else if (key === "m" && !e.repeat) {
     toggleSound();
   }
 });
-addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("keyup", e => {
+  keys.delete(e.code);
+  if (e.key.toLowerCase() === "c") setGlancing(false);
+});
 addEventListener("blur", pause);
 $("action").addEventListener("click", runAction);
 $("quit").addEventListener("click", showMenu);
@@ -2692,7 +3021,7 @@ function moveStick(finger, x, y) {
   dy /= length;
   $("knob").style.transform = `translate(${dx * STICK_REACH}px, ${dy * STICK_REACH}px)`;
   touchInput.turn = Math.abs(dx) < DEAD_ZONE ? 0 : dx;
-  touchInput.drive = Math.abs(dy) < DRIVE_ZONE ? 0 : -Math.sign(dy);
+  touchInput.drive = Math.abs(dy) < DRIVE_ZONE ? 0 : game.heavy ? -dy : -Math.sign(dy);
 }
 
 const pad = $("pad");
@@ -2720,7 +3049,7 @@ pad.addEventListener("pointermove", e => {
   if (finger.role === "stick") { moveStick(finger, e.clientX, e.clientY); return; }
   // Le doigt qui tire peut aussi viser en glissant.
   if (!game.paused && (game.state === "countdown" || game.state === "play")) {
-    game.tanks[0].turret += (e.clientX - finger.x) * TOUCH_SPEED * sensitivity;
+    aimBy(game.tanks[0], (e.clientX - finger.x) * TOUCH_SPEED * sensitivity);
   }
   finger.x = e.clientX;
   finger.y = e.clientY;
@@ -2741,8 +3070,12 @@ function liftFinger(e) {
 }
 pad.addEventListener("pointerup", liftFinger);
 pad.addEventListener("pointercancel", liftFinger);
-$("pause").addEventListener("click", pause);
-$("change-view").addEventListener("click", () => changeView(!thirdPerson));
+// Un deuxième doigt ne produit pas de « click » : ces boutons répondent donc au doigt levé,
+// pour marcher aussi pendant que l'autre pouce conduit.
+for (const [id, act] of [["pause", pause], ["change-view", () => changeView(!thirdPerson)]]) {
+  $(id).addEventListener("pointerup", act);
+  $(id).addEventListener("click", e => { if (e.detail === 0) act(); }); // clavier
+}
 
 // Plein écran, couché si le téléphone l'accepte (l'iPhone refuse : le jeu reste jouable ainsi).
 async function enterFullscreen() {
@@ -2817,9 +3150,10 @@ function speckle(g, w, h, count, colors, grain = 1) {
 }
 
 // ---------- Décor ----------
+let sun;
 function buildScenery() {
   scene.add(new THREE.HemisphereLight("#dfe9f2", "#a98f5e", 1.9));
-  const sun = new THREE.DirectionalLight("#ffe2b0", 2.6);
+  sun = new THREE.DirectionalLight("#ffe2b0", 2.6);
   sun.position.set(W / 2 - 420, 620, H / 2 - 520);
   sun.target.position.set(W / 2, 0, H / 2);
   sun.castShadow = true;
@@ -3049,6 +3383,9 @@ function syncTanks() {
     for (const m of [live, wreck]) {
       m.hull.position.set(t.x, 0, t.y);
       m.hull.rotation.y = -t.angle;
+      const sway = t.look !== undefined && !calmMotion;
+      m.hull.rotation.z = sway ? t.pitch : 0;
+      m.hull.rotation.x = sway ? t.roll : 0;
     }
     live.turret.rotation.y = -t.turret;
     live.barrel.position.x = -5 * t.recoil;
@@ -3142,11 +3479,11 @@ function placeCamera(tank, time) {
     camera.lookAt(W / 2, 0, H / 2);
     return;
   }
-  const gaze = gunAngle(tank), chase = thirdPerson ? chaseView() : null;
+  const gaze = viewAngle(tank), chase = thirdPerson ? chaseView() : null, at = chase ? cameraAnchor(tank) : tank;
   // Caméra à `back` derrière le tank et `up` de haut, qui regarde un point à `ahead` devant lui.
   const aimCamera = (back, up, ahead, height) => {
-    camera.position.set(tank.x - Math.cos(gaze) * back, up, tank.y - Math.sin(gaze) * back);
-    camera.lookAt(tank.x + Math.cos(gaze) * ahead, height, tank.y + Math.sin(gaze) * ahead);
+    camera.position.set(at.x - Math.cos(gaze) * back, up, at.y - Math.sin(gaze) * back);
+    camera.lookAt(at.x + Math.cos(gaze) * ahead, height, at.y + Math.sin(gaze) * ahead);
   };
   if (tank.hp <= 0) { // détruit : la vue s'élève derrière l'épave
     const rise = calmMotion ? 1 : clamp((ROUND_PAUSE - game.timer) / 1.2, 0, 1);
@@ -3182,8 +3519,9 @@ function cutWallsBehind(tank, gaze, distance) {
 
 // Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
 const impact = new THREE.Vector3();
-function aimOnScreen(v) {
-  const t = v.tank, gaze = gunAngle(t), foe = game.tanks[1 - t.id];
+function aimOnScreen(v, gaze) {
+  const t = v.tank, foe = game.tanks[1 - t.id], off = angleDiff(gaze, viewAngle(t));
+  if (Math.abs(off) > 0.75) return { x: off > 0 ? v.w - 22 : 22, y: v.h / 2 }; // hors du champ : au bord
   let reach = 20;
   for (; reach < 1200; reach += 6) {
     const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
@@ -3191,7 +3529,7 @@ function aimOnScreen(v) {
   }
   camera.updateMatrixWorld();
   impact.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
-  return { x: (impact.x + 1) / 2 * v.w, y: (1 - impact.y) / 2 * v.h };
+  return { x: (impact.x + 1) / 2 * v.w, y: thirdPerson ? (1 - impact.y) / 2 * v.h : v.h / 2 };
 }
 
 function setLens(aspect) {
@@ -3203,15 +3541,20 @@ function setLens(aspect) {
 }
 
 // ---------- Rendu ----------
-let shownWidth = 0, shownHeight = 0, shownRatio = 0;
+let shownWidth = 0, shownHeight = 0, shownVersion = -1;
 
 function render(views, width, height) {
-  // Un téléphone a beaucoup de pixels et peu de puissance : on en calcule moins.
-  const finest = document.body.classList.contains("touch") ? 1.5 : 2;
-  const ratio = Math.min(finest, devicePixelRatio), time = performance.now() / 1000;
-  if (width !== shownWidth || height !== shownHeight || ratio !== shownRatio) {
-    [shownWidth, shownHeight, shownRatio] = [width, height, ratio];
-    renderer.setPixelRatio(ratio);
+  const time = performance.now() / 1000;
+  watchFrame();
+  if (width !== shownWidth || height !== shownHeight || graphics.version !== shownVersion) {
+    [shownWidth, shownHeight, shownVersion] = [width, height, graphics.version];
+    renderer.setPixelRatio(Math.min(devicePixelRatio, graphics.scale / 100 * 1.6));
+    const size = SHADOW_SIZE[graphics.shadows];
+    sun.castShadow = size > 0;
+    if (size && sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
     renderer.setSize(width, height, false);
   }
   if (game.tracksChanged) { tracksTexture.needsUpdate = true; game.tracksChanged = false; }
@@ -3228,7 +3571,9 @@ function render(views, width, height) {
     renderer.setScissor(v.x, bottom, v.w, v.h);
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
-    v.aim = thirdPerson && v.tank && v.tank.hp > 0 ? aimOnScreen(v) : null;
+    const alive = v.tank && v.tank.hp > 0, heavy = alive && v.tank.look !== undefined;
+    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank)) : null;
+    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank)) : null;
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
     const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
     if (own) own.live.shell.visible = own.shield.visible = false;

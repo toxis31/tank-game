@@ -19,10 +19,10 @@ function placeCamera(tank, time) {
     camera.lookAt(W / 2, 10, H / 2);
     return;
   }
-  const gaze = gunAngle(tank), chase = thirdPerson ? chaseView() : null;
+  const gaze = viewAngle(tank), chase = thirdPerson ? chaseView() : null, at = chase ? cameraAnchor(tank) : tank;
   const aimCamera = (back, up, ahead, height) => {
-    camera.position.set(tank.x - Math.cos(gaze) * back, up, tank.y - Math.sin(gaze) * back);
-    camera.lookAt(tank.x + Math.cos(gaze) * ahead, height, tank.y + Math.sin(gaze) * ahead);
+    camera.position.set(at.x - Math.cos(gaze) * back, up, at.y - Math.sin(gaze) * back);
+    camera.lookAt(at.x + Math.cos(gaze) * ahead, height, at.y + Math.sin(gaze) * ahead);
   };
   if (tank.hp <= 0) { // détruit : la vue s'élève derrière l'épave
     const rise = calmMotion ? 1 : clamp((ROUND_PAUSE - game.timer) / 1.2, 0, 1);
@@ -43,8 +43,9 @@ function placeCamera(tank, time) {
 
 // Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
 const target = new THREE.Vector3();
-function aimOnScreen(v) {
-  const t = v.tank, gaze = gunAngle(t), foe = game.tanks[1 - t.id];
+function aimOnScreen(v, gaze) {
+  const t = v.tank, foe = game.tanks[1 - t.id], off = angleDiff(gaze, viewAngle(t));
+  if (Math.abs(off) > 0.75) return { x: off > 0 ? v.w - 22 : 22, y: v.h / 2 }; // hors du champ : au bord
   let reach = 20;
   for (; reach < 1200; reach += 6) {
     const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
@@ -52,7 +53,7 @@ function aimOnScreen(v) {
   }
   camera.updateMatrixWorld();
   target.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
-  return { x: (target.x + 1) / 2 * v.w, y: (1 - target.y) / 2 * v.h };
+  return { x: (target.x + 1) / 2 * v.w, y: thirdPerson ? (1 - target.y) / 2 * v.h : v.h / 2 };
 }
 
 function setLens(aspect) {
@@ -93,31 +94,34 @@ const finalPass = pass({ map: { value: null }, halo: { value: null }, time: { va
     gl_FragColor.rgb = c + (hash(gl_FragCoord.xy) - 0.5) * 0.028;
   }`, true);
 
-// Du plus beau au plus léger ; on descend tout seul si l'ordinateur peine.
-const QUALITY = [
-  { ratio: 1.25, samples: 4 }, { ratio: 1, samples: 4 }, { ratio: 0.85, samples: 2 },
-  { ratio: 0.7, samples: 2 }, { ratio: 0.55, samples: 0 }, { ratio: 0.45, samples: 0 },
-];
-let quality = 1, picture = null, haloA = null, haloB = null, shownWidth = 0, shownHeight = 0;
+// Effets réduits : on dessine droit à l'écran, sans finition. Plus léger, et cela marche sur
+// les téléphones qui ne savent pas dessiner dans une image à grande étendue de lumière.
+const canFinish = renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float");
+let picture = null, haloA = null, haloB = null, shownWidth = 0, shownHeight = 0, shownVersion = -1;
 function resize(width, height) {
-  [shownWidth, shownHeight] = [width, height];
-  renderer.setPixelRatio(1);
-  renderer.setSize(width, height, false);
+  [shownWidth, shownHeight, shownVersion] = [width, height, graphics.version];
+  const { shadows, effects } = graphics, ratio = graphics.scale / 100, finish = effects > 0 && canFinish;
+  const size = Math.min(SHADOW_SIZE[shadows], renderer.capabilities.maxTextureSize);
+  sun.castShadow = size > 0;
+  if (size && sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size, size);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  for (const mesh of extras) mesh.visible = effects > 0;
+  flashLight.visible = effects > 0;
+
   for (const t of [picture, haloA, haloB]) if (t) t.dispose();
-  const { ratio, samples } = QUALITY[quality], w = Math.max(2, Math.round(width * ratio)), h = Math.max(2, Math.round(height * ratio));
+  picture = haloA = haloB = null;
+  renderer.setRenderTarget(null);
+  renderer.setScissorTest(!finish);
+  renderer.setPixelRatio(finish ? 1 : ratio);
+  renderer.setSize(width, height, false);
+  if (!finish) return;
+  const w = Math.max(2, Math.round(width * ratio)), h = Math.max(2, Math.round(height * ratio));
   const options = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-  picture = new THREE.WebGLRenderTarget(w, h, { ...options, samples });
+  picture = new THREE.WebGLRenderTarget(w, h, { ...options, samples: effects > 1 && ratio >= 1 ? 4 : 2 });
   picture.scissorTest = true;
   [haloA, haloB] = [0, 1].map(() => new THREE.WebGLRenderTarget(Math.ceil(w / 4), Math.ceil(h / 4), { ...options, depthBuffer: false }));
-}
-
-let slowness = 0, counted = 0;
-function watchSpeed(seconds) {
-  if (seconds > 0.25 || document.hidden) return; // onglet caché, chargement
-  slowness += seconds;
-  if (++counted < 50) return;
-  if (slowness / counted > 1 / 42 && quality < QUALITY.length - 1) { quality++; shownWidth = 0; }
-  slowness = counted = 0;
 }
 
 function apply(material, output) {
@@ -126,12 +130,12 @@ function apply(material, output) {
   renderer.render(screenScene, screenCamera);
 }
 
-let previousTime = performance.now() / 1000;
+let previousTime = performance.now() / 1000, frameCount = 0;
 function render(views, width, height) {
   const time = performance.now() / 1000, elapsed = time - previousTime, dt = Math.min(0.1, elapsed);
   previousTime = time;
-  watchSpeed(elapsed);
-  if (width !== shownWidth || height !== shownHeight) resize(width, height);
+  watchFrame();
+  if (width !== shownWidth || height !== shownHeight || graphics.version !== shownVersion) resize(width, height);
   if (game.tracksChanged) { tracksTexture.needsUpdate = true; game.tracksChanged = false; }
   sky.material.uniforms.drift.value = calmMotion ? 0 : time * 0.0009;
 
@@ -143,17 +147,25 @@ function render(views, width, height) {
   syncShells();
   syncBonuses(time);
   syncDebris();
-  renderer.shadowMap.needsUpdate = true;
+  // Ombres simples : une image sur deux suffit.
+  renderer.shadowMap.needsUpdate = graphics.shadows > 1 || frameCount++ % 2 === 0;
 
-  const k = picture.width / width;
   for (const v of views) {
     const bottom = height - v.y - v.h; // WebGL compte depuis le bas
-    picture.viewport.set(v.x * k, bottom * k, v.w * k, v.h * k);
-    picture.scissor.copy(picture.viewport);
-    renderer.setRenderTarget(picture);
+    if (picture) {
+      const k = picture.width / width;
+      picture.viewport.set(v.x * k, bottom * k, v.w * k, v.h * k);
+      picture.scissor.copy(picture.viewport);
+      renderer.setRenderTarget(picture);
+    } else {
+      renderer.setViewport(v.x, bottom, v.w, v.h);
+      renderer.setScissor(v.x, bottom, v.w, v.h);
+    }
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
-    v.aim = thirdPerson && v.tank && v.tank.hp > 0 ? aimOnScreen(v) : null;
+    const alive = v.tank && v.tank.hp > 0, heavy = alive && v.tank.look !== undefined;
+    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank)) : null;
+    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank)) : null;
     showPuffs();
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
     const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
@@ -164,6 +176,7 @@ function render(views, width, height) {
       own.shield.visible = v.tank.shield;
     }
   }
+  if (!picture) return;
   brightPass.uniforms.map.value = picture.texture;
   apply(brightPass, haloA);
   for (const spread of [1, 2.2]) {
@@ -180,4 +193,4 @@ function render(views, width, height) {
   apply(finalPass, null);
 }
 
-window.view3d = { render, info: renderer.info, get quality() { return quality; }, set quality(q) { quality = q; shownWidth = 0; } };
+window.view3d = { render, info: renderer.info };
