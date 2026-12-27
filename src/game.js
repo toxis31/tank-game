@@ -209,6 +209,13 @@ function toggleSound() {
   $("sound").textContent = muted ? "remettre le son" : "couper le son";
 }
 
+function changeView(third) {
+  setThirdPerson(third);
+  $("third-person").checked = third;
+}
+$("third-person").checked = thirdPerson;
+$("third-person").addEventListener("change", e => changeView(e.target.checked));
+
 // ---------- Souris (toujours pour le joueur 1) ----------
 let sensitivity = Number(localStorage.getItem("tank-sensitivity")) || 1;
 $("sensitivity").value = sensitivity;
@@ -259,6 +266,8 @@ addEventListener("keydown", e => {
   } else if ((key === "p" || key === "escape") && !e.repeat) {
     if (game.paused) runAction();
     else pause();
+  } else if (key === "v" && !e.repeat) {
+    changeView(!thirdPerson);
   } else if (key === "m" && !e.repeat) {
     toggleSound();
   }

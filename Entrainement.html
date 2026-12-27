@@ -126,6 +126,8 @@ kbd {
 
 .sensitivity { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; font-size: 15px; }
 .sensitivity input { width: 170px; accent-color: var(--ink); }
+.sensitivity input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
+.options { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 28px; }
 
 button {
   margin-top: 18px;
@@ -190,7 +192,7 @@ footer {
   position: absolute; inset: 0; display: block;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.stick, #fire, #pause { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
+.stick, #fire, #pause, #change-view { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
 .stick {
   left: 92px; bottom: 26px; width: 116px; height: 116px; transform: translateX(-50%);
   border: 2px solid rgb(241 234 214 / 0.55); border-radius: 50%; pointer-events: none;
@@ -202,7 +204,8 @@ footer {
   border: 2px solid rgb(241 234 214 / 0.7); border-radius: 50%; background: rgb(194 69 45 / 0.75); color: #fff;
 }
 #fire.on { background: #e0442a; }
-#pause { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+#pause, #change-view { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+#change-view { left: 92px; }
 
 /* Téléphone debout : la vue en haut, les commandes dessous. */
 @media (orientation: portrait) {
@@ -219,7 +222,7 @@ footer {
   .touch .card { width: min(720px, 96%); padding: 10px 20px; }
   .touch .card h1 { font-size: 24px; margin-bottom: 2px; }
   .touch .opponent { margin-top: 6px; }
-  .touch .opponent legend, .touch .sensitivity:has(~ #quit[hidden]) { display: none; } /* la sensibilité reste dans la pause */
+  .touch .opponent legend, .touch .options:has(~ #quit[hidden]) { display: none; } /* les options restent dans la pause */
   .touch .opponent span { padding: 8px 14px; }
   .touch .controls, .touch .sensitivity { margin-top: 8px; }
   .touch .controls p { margin-top: 2px; font-size: 14px; }
@@ -259,6 +262,7 @@ footer {
 .follow[hidden] { display: none; }
 .follow canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .follow button { position: absolute; top: 12px; right: 12px; background: var(--panel); color: var(--ink); }
+.follow #change-view { left: auto; top: 62px; padding: 9px 20px; background: var(--panel); color: var(--ink); font-size: 16px; }
 .hint {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   padding: 12px 22px; border-radius: 6px; background: var(--panel); color: var(--ink); white-space: nowrap;
@@ -417,6 +421,7 @@ footer {
       <div class="follow" id="follow" hidden>
         <canvas id="view"></canvas>
         <canvas id="canvas"></canvas>
+        <button id="change-view" type="button">Changer de vue</button>
         <button id="back" type="button">Toutes les arènes</button>
       </div>
       <p class="hint" id="hint">Cliquez sur « Entraîner » pour lancer les arènes.</p>
@@ -1722,6 +1727,13 @@ const HUD_FONT = 'Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
 // Vrai quand on joue au doigt (voir touch.js) : les commandes occupent le bas de l'écran.
 const isTouch = () => document.body.classList.contains("touch");
 
+// Vue choisie, gardée d'une partie à l'autre : dans la tourelle, ou derrière le tank.
+let thirdPerson = localStorage.getItem("tank-view") === "3";
+function setThirdPerson(on) {
+  thirdPerson = on;
+  localStorage.setItem("tank-view", on ? "3" : "1");
+}
+
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
   if (game.state === "menu") return [{ x: 0, y: 0, w, h, tank: null }];
@@ -1767,8 +1779,10 @@ function drawHud(v, split) {
   const t = v.tank;
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
-    drawCrosshair(v.w / 2, v.h / 2, t);
-    if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
+    const aim = v.aim || { x: v.w / 2, y: v.h / 2 };
+    drawCrosshair(aim.x, aim.y, t);
+    if (thirdPerson) { /* le châssis se voit directement */ }
+    else if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
     else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
@@ -1778,7 +1792,7 @@ function drawHud(v, split) {
 
   const canAim = game.state === "countdown" || game.state === "play";
   if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement && !isTouch()) {
-    drawText("Cliquez pour viser à la souris", v.w / 2, v.h * 0.68, 17, "#f1ead6", "center");
+    drawText("Cliquez pour viser à la souris", v.w / 2, v.h * (thirdPerson ? 0.52 : 0.68), 17, "#f1ead6", "center");
   }
 }
 
@@ -2617,6 +2631,8 @@ $("guide").addEventListener("click", e => { if (e.target === $("guide")) $("guid
 $("run").addEventListener("click", () => setRunning(!running));
 $("play").addEventListener("click", challenge);
 $("back").addEventListener("click", () => follow(false));
+$("change-view").addEventListener("click", () => setThirdPerson(!thirdPerson));
+addEventListener("keydown", e => { if (following && !e.repeat && e.key.toLowerCase() === "v") setThirdPerson(!thirdPerson); });
 // Sur téléphone, les onglets montrent une partie de la page à la fois (voir train.css).
 document.querySelectorAll("[data-show]").forEach(button => button.addEventListener("click", () => {
   document.body.dataset.tab = button.dataset.show;
@@ -2674,6 +2690,10 @@ renderer.setScissorTest(true);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HAZE, 500, 2400);
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 5000);
+
+// Plan de coupe des murs, pour la vue à la 3e personne.
+const wallCut = new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6);
+renderer.localClippingEnabled = true;
 
 // ---------- Petits outils ----------
 function paintTexture(width, height, paint) {
@@ -2759,7 +2779,7 @@ function buildScenery() {
   ground.castShadow = false;
 
   // Enceinte en béton
-  const concrete = lambert({ map: paintTexture(512, 64, (g, w, h) => {
+  const concrete = lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 64, (g, w, h) => {
     g.fillStyle = "#9c9787";
     g.fillRect(0, 0, w, h);
     speckle(g, w, h, 900, ["#918c7c", "#a7a292"]);
@@ -2787,7 +2807,7 @@ scene.add(tracksPlane);
 
 // ---------- Murs ----------
 const wallMaterials = {
-  "#": lambert({ map: paintTexture(512, 512, g => {
+  "#": lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 512, g => {
     const w = 128;
     g.scale(4, 4);
     g.fillStyle = "#4b5257";
@@ -2810,7 +2830,7 @@ const wallMaterials = {
       }
     }
   }) }),
-  b: lambert({ map: paintTexture(512, 512, g => {
+  b: lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 512, g => {
     const w = 128;
     g.scale(4, 4);
     g.fillStyle = "#8a7560";
@@ -3024,22 +3044,63 @@ function syncDebris() {
 
 // ---------- Caméras ----------
 function placeCamera(tank, time) {
+  wallCut.constant = 1e6; // tous les murs entiers
   if (!tank) { // menu : tour lent au-dessus du terrain
     const a = calmMotion ? 0.9 : time * 0.06;
     camera.position.set(W / 2 + Math.cos(a) * 640, 330, H / 2 + Math.sin(a) * 640);
     camera.lookAt(W / 2, 0, H / 2);
     return;
   }
-  const gaze = gunAngle(tank);
+  const gaze = gunAngle(tank), chase = thirdPerson ? chaseView() : null;
+  // Caméra à `back` derrière le tank et `up` de haut, qui regarde un point à `ahead` devant lui.
+  const aimCamera = (back, up, ahead, height) => {
+    camera.position.set(tank.x - Math.cos(gaze) * back, up, tank.y - Math.sin(gaze) * back);
+    camera.lookAt(tank.x + Math.cos(gaze) * ahead, height, tank.y + Math.sin(gaze) * ahead);
+  };
   if (tank.hp <= 0) { // détruit : la vue s'élève derrière l'épave
     const rise = calmMotion ? 1 : clamp((ROUND_PAUSE - game.timer) / 1.2, 0, 1);
-    camera.position.set(tank.x - Math.cos(gaze) * (1 + 60 * rise), EYE + 150 * rise, tank.y - Math.sin(gaze) * (1 + 60 * rise));
-    camera.lookAt(tank.x + Math.cos(gaze) * 60 * (1 - rise), EYE * (1 - rise), tank.y + Math.sin(gaze) * 60 * (1 - rise));
+    const from = chase || [1, EYE, 60, EYE], to = [61, EYE + 150, 0, 0];
+    aimCamera(...from.map((v, i) => v + (to[i] - v) * rise));
+    if (chase) cutWallsBehind(tank, gaze, 15 + 1500 * rise);
     return;
   }
   const shake = calmMotion ? 0 : game.shake * 0.12;
+  if (chase) {
+    cutWallsBehind(tank, gaze, 15);
+    aimCamera(chase[0], chase[1] + (Math.random() - 0.5) * shake, chase[2], chase[3]);
+    return;
+  }
   camera.position.set(tank.x, EYE + (Math.random() - 0.5) * shake, tank.y);
   camera.rotation.set(0, -gaze - Math.PI / 2 + (Math.random() - 0.5) * shake * 0.01, 0);
+}
+
+// Vue à la 3e personne : derrière et au-dessus du tank, qui reste toujours dans le bas
+// de l'image, même quand elle est très large (écran partagé, téléphone couché).
+const CHASE = { back: 100, up: 78 };
+function chaseView() {
+  const down = Math.atan((CHASE.up - 8) / CHASE.back) - camera.fov * Math.PI / 360 * 0.62;
+  return [CHASE.back, CHASE.up, CHASE.up / Math.tan(down) - CHASE.back, 0];
+}
+
+// Les murs ne sont pas dessinés derrière ce plan, à `distance` derrière le tank :
+// ils ne cachent donc jamais le tank à la caméra.
+function cutWallsBehind(tank, gaze, distance) {
+  wallCut.normal.set(Math.cos(gaze), 0, Math.sin(gaze));
+  wallCut.constant = distance - tank.x * Math.cos(gaze) - tank.y * Math.sin(gaze);
+}
+
+// Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
+const impact = new THREE.Vector3();
+function aimOnScreen(v) {
+  const t = v.tank, gaze = gunAngle(t), foe = game.tanks[1 - t.id];
+  let reach = 20;
+  for (; reach < 1200; reach += 6) {
+    const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
+    if (tileAt(x, y) !== "." || foe.hp > 0 && Math.hypot(foe.x - x, foe.y - y) < TANK.radius) break;
+  }
+  camera.updateMatrixWorld();
+  impact.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
+  return { x: (impact.x + 1) / 2 * v.w, y: (1 - impact.y) / 2 * v.h };
 }
 
 function setLens(aspect) {
@@ -3076,8 +3137,9 @@ function render(views, width, height) {
     renderer.setScissor(v.x, bottom, v.w, v.h);
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
+    v.aim = thirdPerson && v.tank && v.tank.hp > 0 ? aimOnScreen(v) : null;
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
-    const own = v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
+    const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
     if (own) own.live.shell.visible = own.shield.visible = false;
     renderer.render(scene, camera);
     if (own) {

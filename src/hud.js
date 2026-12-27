@@ -8,6 +8,13 @@ const HUD_FONT = 'Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
 // Vrai quand on joue au doigt (voir touch.js) : les commandes occupent le bas de l'écran.
 const isTouch = () => document.body.classList.contains("touch");
 
+// Vue choisie, gardée d'une partie à l'autre : dans la tourelle, ou derrière le tank.
+let thirdPerson = localStorage.getItem("tank-view") === "3";
+function setThirdPerson(on) {
+  thirdPerson = on;
+  localStorage.setItem("tank-view", on ? "3" : "1");
+}
+
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
   if (game.state === "menu") return [{ x: 0, y: 0, w, h, tank: null }];
@@ -53,8 +60,10 @@ function drawHud(v, split) {
   const t = v.tank;
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
-    drawCrosshair(v.w / 2, v.h / 2, t);
-    if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
+    const aim = v.aim || { x: v.w / 2, y: v.h / 2 };
+    drawCrosshair(aim.x, aim.y, t);
+    if (thirdPerson) { /* le châssis se voit directement */ }
+    else if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
     else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
@@ -64,7 +73,7 @@ function drawHud(v, split) {
 
   const canAim = game.state === "countdown" || game.state === "play";
   if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement && !isTouch()) {
-    drawText("Cliquez pour viser à la souris", v.w / 2, v.h * 0.68, 17, "#f1ead6", "center");
+    drawText("Cliquez pour viser à la souris", v.w / 2, v.h * (thirdPerson ? 0.52 : 0.68), 17, "#f1ead6", "center");
   }
 }
 

@@ -32,6 +32,7 @@
         <div class="stick" id="stick"><i id="knob"></i></div>
         <button id="fire" type="button">Tirer</button>
         <button id="pause" type="button">Pause</button>
+        <button id="change-view" type="button">Vue</button>
       </div>
       <div class="overlay" id="overlay">
         <div class="card">
@@ -70,9 +71,12 @@
               <p class="fingers"><span class="dot repair"></span>répare <span class="dot rapid"></span>tir rapide <span class="dot shield"></span>bouclier</p>
             </div>
           </div>
-          <label class="sensitivity">Sensibilité de la visée
-            <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
-          </label>
+          <div class="options">
+            <label class="sensitivity">Sensibilité de la visée
+              <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
+            </label>
+            <label class="sensitivity"><input type="checkbox" id="third-person">Vue à la 3e personne</label>
+          </div>
           <button id="action" type="button">Jouer</button>
           <a class="train-link" href="train.html">Entraîner une IA</a>
           <a class="train-link" href="cours.html">Cours</a>
@@ -85,7 +89,7 @@
       <span><b class="dot repair"></b>Réparation</span>
       <span><b class="dot rapid"></b>Tir rapide</span>
       <span><b class="dot shield"></b>Bouclier</span>
-      <span class="keys"><kbd>P</kbd> pause <kbd>M</kbd> <span id="sound">couper le son</span></span>
+      <span class="keys"><kbd>P</kbd> pause <kbd>V</kbd> changer de vue <kbd>M</kbd> <span id="sound">couper le son</span></span>
     </footer>
   </main>
   <script src="sim.js"></script>

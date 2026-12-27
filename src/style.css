@@ -118,6 +118,8 @@ kbd {
 
 .sensitivity { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; font-size: 15px; }
 .sensitivity input { width: 170px; accent-color: var(--ink); }
+.sensitivity input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
+.options { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 28px; }
 
 button {
   margin-top: 18px;
@@ -182,7 +184,7 @@ footer {
   position: absolute; inset: 0; display: block;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.stick, #fire, #pause { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
+.stick, #fire, #pause, #change-view { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
 .stick {
   left: 92px; bottom: 26px; width: 116px; height: 116px; transform: translateX(-50%);
   border: 2px solid rgb(241 234 214 / 0.55); border-radius: 50%; pointer-events: none;
@@ -194,7 +196,8 @@ footer {
   border: 2px solid rgb(241 234 214 / 0.7); border-radius: 50%; background: rgb(194 69 45 / 0.75); color: #fff;
 }
 #fire.on { background: #e0442a; }
-#pause { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+#pause, #change-view { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+#change-view { left: 92px; }
 
 /* Téléphone debout : la vue en haut, les commandes dessous. */
 @media (orientation: portrait) {
@@ -211,7 +214,7 @@ footer {
   .touch .card { width: min(720px, 96%); padding: 10px 20px; }
   .touch .card h1 { font-size: 24px; margin-bottom: 2px; }
   .touch .opponent { margin-top: 6px; }
-  .touch .opponent legend, .touch .sensitivity:has(~ #quit[hidden]) { display: none; } /* la sensibilité reste dans la pause */
+  .touch .opponent legend, .touch .options:has(~ #quit[hidden]) { display: none; } /* les options restent dans la pause */
   .touch .opponent span { padding: 8px 14px; }
   .touch .controls, .touch .sensitivity { margin-top: 8px; }
   .touch .controls p { margin-top: 2px; font-size: 14px; }

@@ -19,6 +19,10 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HAZE, 500, 2400);
 const camera = new THREE.PerspectiveCamera(60, 1, 1, 5000);
 
+// Plan de coupe des murs, pour la vue à la 3e personne.
+const wallCut = new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6);
+renderer.localClippingEnabled = true;
+
 // ---------- Petits outils ----------
 function paintTexture(width, height, paint) {
   const c = document.createElement("canvas");
@@ -103,7 +107,7 @@ function buildScenery() {
   ground.castShadow = false;
 
   // Enceinte en béton
-  const concrete = lambert({ map: paintTexture(512, 64, (g, w, h) => {
+  const concrete = lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 64, (g, w, h) => {
     g.fillStyle = "#9c9787";
     g.fillRect(0, 0, w, h);
     speckle(g, w, h, 900, ["#918c7c", "#a7a292"]);
@@ -131,7 +135,7 @@ scene.add(tracksPlane);
 
 // ---------- Murs ----------
 const wallMaterials = {
-  "#": lambert({ map: paintTexture(512, 512, g => {
+  "#": lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 512, g => {
     const w = 128;
     g.scale(4, 4);
     g.fillStyle = "#4b5257";
@@ -154,7 +158,7 @@ const wallMaterials = {
       }
     }
   }) }),
-  b: lambert({ map: paintTexture(512, 512, g => {
+  b: lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 512, g => {
     const w = 128;
     g.scale(4, 4);
     g.fillStyle = "#8a7560";
@@ -368,22 +372,63 @@ function syncDebris() {
 
 // ---------- Caméras ----------
 function placeCamera(tank, time) {
+  wallCut.constant = 1e6; // tous les murs entiers
   if (!tank) { // menu : tour lent au-dessus du terrain
     const a = calmMotion ? 0.9 : time * 0.06;
     camera.position.set(W / 2 + Math.cos(a) * 640, 330, H / 2 + Math.sin(a) * 640);
     camera.lookAt(W / 2, 0, H / 2);
     return;
   }
-  const gaze = gunAngle(tank);
+  const gaze = gunAngle(tank), chase = thirdPerson ? chaseView() : null;
+  // Caméra à `back` derrière le tank et `up` de haut, qui regarde un point à `ahead` devant lui.
+  const aimCamera = (back, up, ahead, height) => {
+    camera.position.set(tank.x - Math.cos(gaze) * back, up, tank.y - Math.sin(gaze) * back);
+    camera.lookAt(tank.x + Math.cos(gaze) * ahead, height, tank.y + Math.sin(gaze) * ahead);
+  };
   if (tank.hp <= 0) { // détruit : la vue s'élève derrière l'épave
     const rise = calmMotion ? 1 : clamp((ROUND_PAUSE - game.timer) / 1.2, 0, 1);
-    camera.position.set(tank.x - Math.cos(gaze) * (1 + 60 * rise), EYE + 150 * rise, tank.y - Math.sin(gaze) * (1 + 60 * rise));
-    camera.lookAt(tank.x + Math.cos(gaze) * 60 * (1 - rise), EYE * (1 - rise), tank.y + Math.sin(gaze) * 60 * (1 - rise));
+    const from = chase || [1, EYE, 60, EYE], to = [61, EYE + 150, 0, 0];
+    aimCamera(...from.map((v, i) => v + (to[i] - v) * rise));
+    if (chase) cutWallsBehind(tank, gaze, 15 + 1500 * rise);
     return;
   }
   const shake = calmMotion ? 0 : game.shake * 0.12;
+  if (chase) {
+    cutWallsBehind(tank, gaze, 15);
+    aimCamera(chase[0], chase[1] + (Math.random() - 0.5) * shake, chase[2], chase[3]);
+    return;
+  }
   camera.position.set(tank.x, EYE + (Math.random() - 0.5) * shake, tank.y);
   camera.rotation.set(0, -gaze - Math.PI / 2 + (Math.random() - 0.5) * shake * 0.01, 0);
+}
+
+// Vue à la 3e personne : derrière et au-dessus du tank, qui reste toujours dans le bas
+// de l'image, même quand elle est très large (écran partagé, téléphone couché).
+const CHASE = { back: 100, up: 78 };
+function chaseView() {
+  const down = Math.atan((CHASE.up - 8) / CHASE.back) - camera.fov * Math.PI / 360 * 0.62;
+  return [CHASE.back, CHASE.up, CHASE.up / Math.tan(down) - CHASE.back, 0];
+}
+
+// Les murs ne sont pas dessinés derrière ce plan, à `distance` derrière le tank :
+// ils ne cachent donc jamais le tank à la caméra.
+function cutWallsBehind(tank, gaze, distance) {
+  wallCut.normal.set(Math.cos(gaze), 0, Math.sin(gaze));
+  wallCut.constant = distance - tank.x * Math.cos(gaze) - tank.y * Math.sin(gaze);
+}
+
+// Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
+const impact = new THREE.Vector3();
+function aimOnScreen(v) {
+  const t = v.tank, gaze = gunAngle(t), foe = game.tanks[1 - t.id];
+  let reach = 20;
+  for (; reach < 1200; reach += 6) {
+    const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
+    if (tileAt(x, y) !== "." || foe.hp > 0 && Math.hypot(foe.x - x, foe.y - y) < TANK.radius) break;
+  }
+  camera.updateMatrixWorld();
+  impact.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
+  return { x: (impact.x + 1) / 2 * v.w, y: (1 - impact.y) / 2 * v.h };
 }
 
 function setLens(aspect) {
@@ -420,8 +465,9 @@ function render(views, width, height) {
     renderer.setScissor(v.x, bottom, v.w, v.h);
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
+    v.aim = thirdPerson && v.tank && v.tank.hp > 0 ? aimOnScreen(v) : null;
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
-    const own = v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
+    const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
     if (own) own.live.shell.visible = own.shield.visible = false;
     renderer.render(scene, camera);
     if (own) {

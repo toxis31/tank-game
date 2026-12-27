@@ -681,6 +681,8 @@ $("guide").addEventListener("click", e => { if (e.target === $("guide")) $("guid
 $("run").addEventListener("click", () => setRunning(!running));
 $("play").addEventListener("click", challenge);
 $("back").addEventListener("click", () => follow(false));
+$("change-view").addEventListener("click", () => setThirdPerson(!thirdPerson));
+addEventListener("keydown", e => { if (following && !e.repeat && e.key.toLowerCase() === "v") setThirdPerson(!thirdPerson); });
 // Sur téléphone, les onglets montrent une partie de la page à la fois (voir train.css).
 document.querySelectorAll("[data-show]").forEach(button => button.addEventListener("click", () => {
   document.body.dataset.tab = button.dataset.show;

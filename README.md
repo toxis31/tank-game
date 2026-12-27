@@ -10,6 +10,8 @@ Rien à télécharger :
 - [L'entraînement d'une IA](https://toxis31.github.io/tank-game/Entrainement.html)
 - [Le cours sur les réseaux de neurones](https://toxis31.github.io/tank-game/Cours.html)
 
+La touche V (bouton « Vue » sur téléphone) passe de la tourelle à une vue de derrière le tank.
+
 Sur téléphone, les pages s'adaptent : manette tactile pour le jeu (contre un bot ou votre IA), onglets pour l'entraînement.
 
 ## Lancer sur son PC

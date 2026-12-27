@@ -39,7 +39,7 @@ function moveStick(finger, x, y) {
 
 const pad = $("pad");
 pad.addEventListener("pointerdown", e => {
-  if (e.target.closest("#pause")) return;
+  if (e.target.closest("#pause, #change-view")) return;
   e.preventDefault(); // pas de clic simulé derrière
   pad.setPointerCapture(e.pointerId);
   const box = pad.getBoundingClientRect(), x = e.clientX, y = e.clientY;
@@ -84,6 +84,7 @@ function liftFinger(e) {
 pad.addEventListener("pointerup", liftFinger);
 pad.addEventListener("pointercancel", liftFinger);
 $("pause").addEventListener("click", pause);
+$("change-view").addEventListener("click", () => changeView(!thirdPerson));
 
 // Plein écran, couché si le téléphone l'accepte (l'iPhone refuse : le jeu reste jouable ainsi).
 async function enterFullscreen() {
