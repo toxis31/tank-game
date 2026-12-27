@@ -75,7 +75,7 @@ const MAP_COLORS = ["#4b5257", "#b0613f", "#e0a526", "#4f9a4a", "#23261f"]; // o
 function drawMind(canvas, d) {
   const { g, w, h } = fitCanvas(canvas);
   if (!d) return;
-  const LABEL = 15, side = h - LABEL;
+  const LABEL = 15, side = Math.min(h - LABEL, w * 0.45);
   const label = (text, x) => {
     g.font = '12px "Segoe UI", system-ui, sans-serif';
     g.textAlign = "left";
@@ -139,7 +139,7 @@ function drawMind(canvas, d) {
     }
     g.globalAlpha = 1;
   }
-  label(d.filters.label || `${count} filtres de convolution`, x0);
+  label(space < 130 ? "Filtres" : d.filters.label || `${count} filtres de convolution`, x0);
 }
 
 function drawDecision(g, [turn, drive, fire], x, w, h) {

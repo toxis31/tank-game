@@ -167,6 +167,66 @@ footer {
   .controls { gap: 12px; margin-top: 12px; }
   button { margin-top: 14px; }
 }
+
+/* ---------- Mode tactile (classe posée par touch.js) ---------- */
+.pad, .fingers { display: none; }
+.touch .keyboard, .touch footer { display: none; }
+.touch .fingers { display: block; }
+.touch .fingers .dot { margin: 0 3px 0 6px; }
+.touch .game { height: 100dvh; overscroll-behavior: none; }
+.touch .hud { height: 46px; padding: 0 12px; }
+.touch .hud .effect { display: none; }
+.touch .player { grid-template-columns: auto auto; justify-content: start; gap: 2px 10px; }
+.touch .player h2 { font-size: 16px; white-space: nowrap; }
+.touch .score { font-size: 30px; }
+.touch .card { padding: 16px 20px; }
+.touch .card h1 { font-size: 28px; }
+.touch .opponent { margin-top: 12px; }
+.touch .opponent span { padding: 10px 14px; }
+.touch .controls, .touch .sensitivity { margin-top: 12px; }
+.touch .train-link { display: inline-block; margin: 14px 0 0 14px; padding: 6px 0; }
+
+.touch .pad {
+  position: absolute; inset: 0; display: block;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick, #fire, #pause { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
+.stick {
+  left: 92px; bottom: 26px; width: 116px; height: 116px; transform: translateX(-50%);
+  border: 2px solid rgb(241 234 214 / 0.55); border-radius: 50%; pointer-events: none;
+}
+.stick[style] { transform: translate(-50%, -50%); }
+.stick i { position: absolute; left: 32px; top: 32px; width: 48px; height: 48px; border-radius: 50%; background: rgb(241 234 214 / 0.85); }
+#fire {
+  right: 24px; bottom: 26px; width: 96px; height: 96px; padding: 0;
+  border: 2px solid rgb(241 234 214 / 0.7); border-radius: 50%; background: rgb(194 69 45 / 0.75); color: #fff;
+}
+#fire.on { background: #e0442a; }
+#pause { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+
+/* Téléphone debout : la vue en haut, les commandes dessous. */
+@media (orientation: portrait) {
+  .touch .hud { height: 52px; }
+  .touch .player { grid-template-columns: auto; }
+  .touch .arena { background: var(--ground); }
+  .touch .arena canvas { height: calc(100% - 210px); }
+  .touch .stick { left: 27%; bottom: 46px; }
+  .touch #fire { right: calc(27% - 48px); bottom: 56px; }
+  .touch .controls { grid-template-columns: 1fr; gap: 10px; }
+}
+/* Téléphone couché : peu de hauteur, le menu s'étale en largeur. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .touch .card { width: min(720px, 96%); padding: 10px 20px; }
+  .touch .card h1 { font-size: 24px; margin-bottom: 2px; }
+  .touch .opponent { margin-top: 6px; }
+  .touch .opponent legend, .touch .sensitivity:has(~ #quit[hidden]) { display: none; } /* la sensibilité reste dans la pause */
+  .touch .opponent span { padding: 8px 14px; }
+  .touch .controls, .touch .sensitivity { margin-top: 8px; }
+  .touch .controls p { margin-top: 2px; font-size: 14px; }
+  .touch .controls h3 { font-size: 16px; margin-bottom: 2px; }
+  .touch .card button { margin-top: 8px; }
+  .touch .train-link { margin-top: 8px; }
+}
 </style>
   <style>
 /* Page d'entraînement (complète style.css) */
@@ -274,6 +334,8 @@ footer {
 }
 .tooltip[hidden] { display: none; }
 
+.tabs { display: none; }
+
 @media (max-width: 1000px) {
   .train { display: block; height: auto; }
   .stage { padding: 0 16px 12px; }
@@ -282,9 +344,56 @@ footer {
   .panels canvas { flex: none; height: 130px; }
   .stats { flex-wrap: wrap; }
 }
+
+/* Téléphone : un écran à la fois, choisi par les onglets du bas. */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .train {
+    display: grid; height: 100dvh; overflow: hidden;
+    grid-template: "top" auto "stage" minmax(0, 1fr) "tabs" auto / minmax(0, 1fr);
+  }
+  .settings { grid-area: stage; }
+  .tabs { grid-area: tabs; display: flex; background: #22261f; }
+  .train .tabs button { flex: 1; padding: 14px 4px; border-radius: 0; background: none; color: var(--muted); font-size: 15px; border-top: 3px solid transparent; }
+  .train .tabs button[aria-pressed="true"] { color: var(--text); border-color: var(--rapid); }
+
+  .stage { padding: 0 12px; }
+  .view { height: auto; flex: 1; }
+  .hint { width: max-content; max-width: 90%; white-space: normal; text-align: center; }
+  .panels { height: auto; min-height: 0; flex: 1; grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 1fr); gap: 10px; padding-bottom: 10px; }
+  .panels canvas { flex: 1; height: auto; }
+  .settings { padding: 0 16px 16px; }
+  .train .settings input[type="range"] { height: 30px; margin: 0; }
+  .train .settings select, .train .settings .choice span, .train .settings .styles button { padding-top: 11px; padding-bottom: 11px; }
+
+  .train[data-tab="arenes"] .panels, .train[data-tab="arenes"] .settings,
+  .train[data-tab="courbes"] .view, .train[data-tab="courbes"] .settings,
+  .train[data-tab="reglages"] .stage { display: none; }
+
+  .top { gap: 8px 14px; padding: 8px 12px; }
+  .top h1 { display: none; }
+  .stats { order: 2; flex-wrap: nowrap; justify-content: space-between; gap: 10px; width: 100%; margin: 0; }
+  .stats div { min-width: 0; }
+  .stats dt { font-size: 11px; white-space: nowrap; }
+  .stats dd { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+  .stats div:first-child { flex: 1; overflow: hidden; }
+  .actions { gap: 8px 10px; width: 100%; flex-wrap: wrap; }
+  .train .actions button { flex: 1 1 auto; padding: 11px 8px; font-size: 14px; white-space: nowrap; }
+  .actions a { padding: 6px 0; }
+
+  .guide { padding: 16px 18px 20px; }
+  .guide h2 { font-size: 22px; }
+}
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  .top { flex-wrap: nowrap; }
+  .stats { order: 0; flex: 1; width: auto; }
+  .actions { width: auto; flex-wrap: nowrap; }
+  .panels { grid-template: minmax(0, 1fr) / 1fr 1fr 1.35fr; }
+  .train .tabs button { padding: 7px 4px; }
+  .coach { min-height: 0; padding: 4px 0; font-size: 13px; }
+}
 </style>
 </head>
-<body class="train">
+<body class="train" data-tab="arenes">
   <header class="top">
     <h1>Entraînement</h1>
     <dl class="stats">
@@ -298,7 +407,7 @@ footer {
       <button id="play" type="button" class="secondary" disabled>L'affronter en 3D</button>
       <button id="open-guide" type="button" class="secondary">Guide</button>
       <a href="Cours.html">Cours</a>
-      <a href="Tank.html">Retour au jeu</a>
+      <a href="Tank.html">Jeu</a>
     </div>
   </header>
 
@@ -328,6 +437,12 @@ footer {
       </section>
     </div>
   </main>
+
+  <nav class="tabs" aria-label="Affichage">
+    <button type="button" data-show="arenes" aria-pressed="true">Arènes</button>
+    <button type="button" data-show="courbes" aria-pressed="false">Courbes</button>
+    <button type="button" data-show="reglages" aria-pressed="false">Réglages</button>
+  </nav>
 
   <aside class="settings" id="settings" aria-label="Réglages"></aside>
 
@@ -1508,7 +1623,7 @@ const MAP_COLORS = ["#4b5257", "#b0613f", "#e0a526", "#4f9a4a", "#23261f"]; // o
 function drawMind(canvas, d) {
   const { g, w, h } = fitCanvas(canvas);
   if (!d) return;
-  const LABEL = 15, side = h - LABEL;
+  const LABEL = 15, side = Math.min(h - LABEL, w * 0.45);
   const label = (text, x) => {
     g.font = '12px "Segoe UI", system-ui, sans-serif';
     g.textAlign = "left";
@@ -1572,7 +1687,7 @@ function drawMind(canvas, d) {
     }
     g.globalAlpha = 1;
   }
-  label(d.filters.label || `${count} filtres de convolution`, x0);
+  label(space < 130 ? "Filtres" : d.filters.label || `${count} filtres de convolution`, x0);
 }
 
 function drawDecision(g, [turn, drive, fire], x, w, h) {
@@ -1603,6 +1718,9 @@ function drawDecision(g, [turn, drive, fire], x, w, h) {
 const hudCanvas = document.getElementById("canvas");
 const ctx = hudCanvas.getContext("2d");
 const HUD_FONT = 'Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
+
+// Vrai quand on joue au doigt (voir touch.js) : les commandes occupent le bas de l'écran.
+const isTouch = () => document.body.classList.contains("touch");
 
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
@@ -1650,7 +1768,8 @@ function drawHud(v, split) {
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
     drawCrosshair(v.w / 2, v.h / 2, t);
-    drawHullGauge(58, v.h - 58, t);
+    if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
+    else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
   if (split) drawText(`Joueur ${t.id + 1}`, 16, 24, 18, COLORS[t.id].light, "left");
@@ -1658,7 +1777,7 @@ function drawHud(v, split) {
   if (game.state === "roundEnd") drawBanner(v, game.banner);
 
   const canAim = game.state === "countdown" || game.state === "play";
-  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement) {
+  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement && !isTouch()) {
     drawText("Cliquez pour viser à la souris", v.w / 2, v.h * 0.68, 17, "#f1ead6", "center");
   }
 }
@@ -1720,9 +1839,10 @@ function drawHurt(v, strength) {
 }
 
 // Orientation du châssis par rapport au regard (le haut = là où l'on vise).
-function drawHullGauge(x, y, t) {
+function drawHullGauge(x, y, t, scale = 1) {
   ctx.save();
   ctx.translate(x, y);
+  ctx.scale(scale, scale);
   ctx.fillStyle = "rgb(35 38 31 / 0.7)";
   ctx.beginPath();
   ctx.arc(0, 0, 42, 0, Math.PI * 2);
@@ -1741,9 +1861,10 @@ function drawHullGauge(x, y, t) {
 }
 
 function drawRadar(v) {
-  const w = Math.min(240, v.w * 0.26, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
+  const touch = isTouch(), share = touch && v.w < v.h * 1.3 ? 0.36 : 0.26;
+  const w = Math.min(240, v.w * share, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
   ctx.save();
-  ctx.translate(v.w - w - 16, v.h - h - 16);
+  ctx.translate(v.w - w - 16, touch ? 16 : v.h - h - 16);
   ctx.fillStyle = "rgb(35 38 31 / 0.82)";
   ctx.fillRect(-5, -5, w + 10, h + 10);
   ctx.beginPath();
@@ -2496,6 +2617,11 @@ $("guide").addEventListener("click", e => { if (e.target === $("guide")) $("guid
 $("run").addEventListener("click", () => setRunning(!running));
 $("play").addEventListener("click", challenge);
 $("back").addEventListener("click", () => follow(false));
+// Sur téléphone, les onglets montrent une partie de la page à la fois (voir train.css).
+document.querySelectorAll("[data-show]").forEach(button => button.addEventListener("click", () => {
+  document.body.dataset.tab = button.dataset.show;
+  document.querySelectorAll("[data-show]").forEach(b => b.setAttribute("aria-pressed", b === button));
+}));
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("guide").open) follow(false); });
 
 let previous = performance.now(), chartsDue = 0;
@@ -2507,8 +2633,8 @@ function frame(now) {
   previous = now;
   advanceFrames(seconds);
   if (following && shown) drawFollowed(seconds);
-  else drawArenas();
-  if (now > chartsDue) {
+  else if ($("arenas").clientWidth) drawArenas();
+  if (now > chartsDue && $("mind").clientWidth) { // pas masqués par un onglet (téléphone)
     chartsDue = now + 200;
     showMind();
     drawChart("chart-win", "win", percent, [0, 1]);
@@ -2928,7 +3054,9 @@ function setLens(aspect) {
 let shownWidth = 0, shownHeight = 0, shownRatio = 0;
 
 function render(views, width, height) {
-  const ratio = Math.min(2, devicePixelRatio), time = performance.now() / 1000;
+  // Un téléphone a beaucoup de pixels et peu de puissance : on en calcule moins.
+  const finest = document.body.classList.contains("touch") ? 1.5 : 2;
+  const ratio = Math.min(finest, devicePixelRatio), time = performance.now() / 1000;
   if (width !== shownWidth || height !== shownHeight || ratio !== shownRatio) {
     [shownWidth, shownHeight, shownRatio] = [width, height, ratio];
     renderer.setPixelRatio(ratio);

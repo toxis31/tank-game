@@ -167,6 +167,66 @@ footer {
   .controls { gap: 12px; margin-top: 12px; }
   button { margin-top: 14px; }
 }
+
+/* ---------- Mode tactile (classe posée par touch.js) ---------- */
+.pad, .fingers { display: none; }
+.touch .keyboard, .touch footer { display: none; }
+.touch .fingers { display: block; }
+.touch .fingers .dot { margin: 0 3px 0 6px; }
+.touch .game { height: 100dvh; overscroll-behavior: none; }
+.touch .hud { height: 46px; padding: 0 12px; }
+.touch .hud .effect { display: none; }
+.touch .player { grid-template-columns: auto auto; justify-content: start; gap: 2px 10px; }
+.touch .player h2 { font-size: 16px; white-space: nowrap; }
+.touch .score { font-size: 30px; }
+.touch .card { padding: 16px 20px; }
+.touch .card h1 { font-size: 28px; }
+.touch .opponent { margin-top: 12px; }
+.touch .opponent span { padding: 10px 14px; }
+.touch .controls, .touch .sensitivity { margin-top: 12px; }
+.touch .train-link { display: inline-block; margin: 14px 0 0 14px; padding: 6px 0; }
+
+.touch .pad {
+  position: absolute; inset: 0; display: block;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick, #fire, #pause { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
+.stick {
+  left: 92px; bottom: 26px; width: 116px; height: 116px; transform: translateX(-50%);
+  border: 2px solid rgb(241 234 214 / 0.55); border-radius: 50%; pointer-events: none;
+}
+.stick[style] { transform: translate(-50%, -50%); }
+.stick i { position: absolute; left: 32px; top: 32px; width: 48px; height: 48px; border-radius: 50%; background: rgb(241 234 214 / 0.85); }
+#fire {
+  right: 24px; bottom: 26px; width: 96px; height: 96px; padding: 0;
+  border: 2px solid rgb(241 234 214 / 0.7); border-radius: 50%; background: rgb(194 69 45 / 0.75); color: #fff;
+}
+#fire.on { background: #e0442a; }
+#pause { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+
+/* Téléphone debout : la vue en haut, les commandes dessous. */
+@media (orientation: portrait) {
+  .touch .hud { height: 52px; }
+  .touch .player { grid-template-columns: auto; }
+  .touch .arena { background: var(--ground); }
+  .touch .arena canvas { height: calc(100% - 210px); }
+  .touch .stick { left: 27%; bottom: 46px; }
+  .touch #fire { right: calc(27% - 48px); bottom: 56px; }
+  .touch .controls { grid-template-columns: 1fr; gap: 10px; }
+}
+/* Téléphone couché : peu de hauteur, le menu s'étale en largeur. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .touch .card { width: min(720px, 96%); padding: 10px 20px; }
+  .touch .card h1 { font-size: 24px; margin-bottom: 2px; }
+  .touch .opponent { margin-top: 6px; }
+  .touch .opponent legend, .touch .sensitivity:has(~ #quit[hidden]) { display: none; } /* la sensibilité reste dans la pause */
+  .touch .opponent span { padding: 8px 14px; }
+  .touch .controls, .touch .sensitivity { margin-top: 8px; }
+  .touch .controls p { margin-top: 2px; font-size: 14px; }
+  .touch .controls h3 { font-size: 16px; margin-bottom: 2px; }
+  .touch .card button { margin-top: 8px; }
+  .touch .train-link { margin-top: 8px; }
+}
 </style>
 </head>
 <body>
@@ -190,13 +250,18 @@ footer {
     <div class="arena" id="arena">
       <canvas id="view"></canvas>
       <canvas id="canvas"></canvas>
+      <div class="pad" id="pad">
+        <div class="stick" id="stick"><i id="knob"></i></div>
+        <button id="fire" type="button">Tirer</button>
+        <button id="pause" type="button">Pause</button>
+      </div>
       <div class="overlay" id="overlay">
         <div class="card">
           <h1 id="title">Duel de tanks</h1>
           <p id="message">Premier à 5 manches. Trois impacts et votre tank explose.</p>
           <fieldset class="opponent" id="opponent">
             <legend>Adversaire</legend>
-            <label><input type="radio" name="opponent" value="humain" checked><span>2e joueur</span></label>
+            <label class="keyboard"><input type="radio" name="opponent" value="humain" checked><span>2e joueur</span></label>
             <label><input type="radio" name="opponent" value="facile"><span>Facile</span></label>
             <label><input type="radio" name="opponent" value="moyen"><span>Moyen</span></label>
             <label><input type="radio" name="opponent" value="difficile"><span>Difficile</span></label>
@@ -206,11 +271,14 @@ footer {
           <div class="controls" id="controls">
             <div class="p1">
               <h3>Joueur 1</h3>
-              <p><kbd>Z</kbd><kbd>S</kbd> avancer, reculer</p>
-              <p><kbd>Q</kbd><kbd>D</kbd> tourner</p>
-              <p><kbd>Souris</kbd> viser</p>
-              <p><kbd>Clic</kbd> ou <kbd>Espace</kbd> tirer</p>
-              <p id="alt-keys" hidden>ou les flèches et <kbd>Entrée</kbd></p>
+              <p class="keyboard"><kbd>Z</kbd><kbd>S</kbd> avancer, reculer</p>
+              <p class="keyboard"><kbd>Q</kbd><kbd>D</kbd> tourner</p>
+              <p class="keyboard"><kbd>Souris</kbd> viser</p>
+              <p class="keyboard"><kbd>Clic</kbd> ou <kbd>Espace</kbd> tirer</p>
+              <p class="fingers"><b>Pouce gauche</b> conduire</p>
+              <p class="fingers"><b>Pouce droit</b> glisser pour viser</p>
+              <p class="fingers"><b>Tirer</b> appuyer, glisser pour viser</p>
+              <p class="keyboard" id="alt-keys" hidden>ou les flèches et <kbd>Entrée</kbd></p>
             </div>
             <div class="p2">
               <h3 id="side-1">Joueur 2</h3>
@@ -221,9 +289,10 @@ footer {
                 <p><kbd>Entrée</kbd> tirer</p>
               </div>
               <p id="about-bot" hidden></p>
+              <p class="fingers"><span class="dot repair"></span>répare <span class="dot rapid"></span>tir rapide <span class="dot shield"></span>bouclier</p>
             </div>
           </div>
-          <label class="sensitivity">Sensibilité de la souris
+          <label class="sensitivity">Sensibilité de la visée
             <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
           </label>
           <button id="action" type="button">Jouer</button>
@@ -1955,7 +2024,7 @@ const MAP_COLORS = ["#4b5257", "#b0613f", "#e0a526", "#4f9a4a", "#23261f"]; // o
 function drawMind(canvas, d) {
   const { g, w, h } = fitCanvas(canvas);
   if (!d) return;
-  const LABEL = 15, side = h - LABEL;
+  const LABEL = 15, side = Math.min(h - LABEL, w * 0.45);
   const label = (text, x) => {
     g.font = '12px "Segoe UI", system-ui, sans-serif';
     g.textAlign = "left";
@@ -2019,7 +2088,7 @@ function drawMind(canvas, d) {
     }
     g.globalAlpha = 1;
   }
-  label(d.filters.label || `${count} filtres de convolution`, x0);
+  label(space < 130 ? "Filtres" : d.filters.label || `${count} filtres de convolution`, x0);
 }
 
 function drawDecision(g, [turn, drive, fire], x, w, h) {
@@ -2050,6 +2119,9 @@ function drawDecision(g, [turn, drive, fire], x, w, h) {
 const hudCanvas = document.getElementById("canvas");
 const ctx = hudCanvas.getContext("2d");
 const HUD_FONT = 'Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
+
+// Vrai quand on joue au doigt (voir touch.js) : les commandes occupent le bas de l'écran.
+const isTouch = () => document.body.classList.contains("touch");
 
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
@@ -2097,7 +2169,8 @@ function drawHud(v, split) {
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
     drawCrosshair(v.w / 2, v.h / 2, t);
-    drawHullGauge(58, v.h - 58, t);
+    if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
+    else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
   if (split) drawText(`Joueur ${t.id + 1}`, 16, 24, 18, COLORS[t.id].light, "left");
@@ -2105,7 +2178,7 @@ function drawHud(v, split) {
   if (game.state === "roundEnd") drawBanner(v, game.banner);
 
   const canAim = game.state === "countdown" || game.state === "play";
-  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement) {
+  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement && !isTouch()) {
     drawText("Cliquez pour viser à la souris", v.w / 2, v.h * 0.68, 17, "#f1ead6", "center");
   }
 }
@@ -2167,9 +2240,10 @@ function drawHurt(v, strength) {
 }
 
 // Orientation du châssis par rapport au regard (le haut = là où l'on vise).
-function drawHullGauge(x, y, t) {
+function drawHullGauge(x, y, t, scale = 1) {
   ctx.save();
   ctx.translate(x, y);
+  ctx.scale(scale, scale);
   ctx.fillStyle = "rgb(35 38 31 / 0.7)";
   ctx.beginPath();
   ctx.arc(0, 0, 42, 0, Math.PI * 2);
@@ -2188,9 +2262,10 @@ function drawHullGauge(x, y, t) {
 }
 
 function drawRadar(v) {
-  const w = Math.min(240, v.w * 0.26, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
+  const touch = isTouch(), share = touch && v.w < v.h * 1.3 ? 0.36 : 0.26;
+  const w = Math.min(240, v.w * share, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
   ctx.save();
-  ctx.translate(v.w - w - 16, v.h - h - 16);
+  ctx.translate(v.w - w - 16, touch ? 16 : v.h - h - 16);
   ctx.fillStyle = "rgb(35 38 31 / 0.82)";
   ctx.fillRect(-5, -5, w + 10, h + 10);
   ctx.beginPath();
@@ -2283,6 +2358,12 @@ const tracksCtx = tracks.getContext("2d");
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const keys = new Set();
+const touchInput = { turn: 0, drive: 0, fire: false }; // rempli par touch.js
+function releaseKeys() {
+  keys.clear();
+  if (isTouch()) releaseTouch();
+}
+
 function startMatch() {
   game.bots = [null, makeOpponent()];
   game.scores = [0, 0];
@@ -2295,11 +2376,12 @@ function readKeys(id) {
   // Seul contre le bot, on peut utiliser l'un ou l'autre jeu de touches.
   const sets = game.bots[1 - id] ? KEYS : [KEYS[id]];
   const pressed = action => sets.some(set => set[action].some(code => keys.has(code)));
+  const touch = id === 0 ? touchInput : { turn: 0, drive: 0, fire: false };
   return {
-    turn: pressed("right") - pressed("left"),
-    drive: pressed("up") - pressed("down"),
+    turn: clamp(pressed("right") - pressed("left") + touch.turn, -1, 1),
+    drive: clamp(pressed("up") - pressed("down") + touch.drive, -1, 1),
     aim: pressed("aimRight") - pressed("aimLeft"),
-    fire: pressed("fire"),
+    fire: pressed("fire") || touch.fire,
   };
 }
 
@@ -2435,8 +2517,9 @@ function runAction() {
   if (!audio) audio = new AudioContext();
   $("overlay").hidden = true;
   document.activeElement.blur();
-  lockMouse();
-  keys.clear();
+  if (isTouch()) enterFullscreen();
+  else lockMouse();
+  releaseKeys();
   if (game.paused) game.paused = false;
   else startMatch();
 }
@@ -2444,7 +2527,7 @@ function runAction() {
 function pause() {
   if (game.paused || game.state === "menu" || game.state === "gameover") return;
   game.paused = true;
-  keys.clear();
+  releaseKeys();
   showOverlay({ title: "Pause", message: "La partie vous attend.", button: "Reprendre" });
 }
 
@@ -2545,6 +2628,110 @@ if (brain) {
 }
 updateMenu(); // le navigateur peut restaurer un choix précédent
 requestAnimationFrame(frame);
+</script>
+  <script>
+"use strict";
+
+// Commandes tactiles du joueur 1 : manette à gauche, visée à droite, bouton de tir.
+// Elles remplissent touchInput (game.js), que readKeys() lit comme des touches.
+const STICK_REACH = 46;      // pixels pour pousser la manette à fond
+const DEAD_ZONE = 0.22;      // en dessous, le pouce est considéré comme au repos
+const DRIVE_ZONE = 0.35;     // il faut pousser un peu plus pour avancer que pour tourner
+const TOUCH_SPEED = 0.006;   // radians par pixel, multiplié par le réglage du menu
+
+const fingers = new Map();   // doigt -> { role: "stick" | "aim" | "fire", x, y }
+
+function setTouch(on) {
+  if (on === isTouch()) return;
+  document.body.classList.toggle("touch", on);
+  // Un téléphone ne se partage pas à deux : on propose d'abord le bot facile.
+  const human = document.querySelector('input[name="opponent"][value="humain"]');
+  if (on && human.checked) document.querySelector('input[name="opponent"][value="facile"]').checked = true;
+  if (!on) releaseTouch();
+  updateMenu();
+}
+
+function releaseTouch() {
+  fingers.clear();
+  Object.assign(touchInput, { turn: 0, drive: 0, fire: false });
+  $("stick").removeAttribute("style");
+  $("knob").removeAttribute("style");
+  $("fire").classList.remove("on");
+}
+
+function moveStick(finger, x, y) {
+  let dx = (x - finger.x) / STICK_REACH, dy = (y - finger.y) / STICK_REACH;
+  const length = Math.max(1, Math.hypot(dx, dy));
+  dx /= length;
+  dy /= length;
+  $("knob").style.transform = `translate(${dx * STICK_REACH}px, ${dy * STICK_REACH}px)`;
+  touchInput.turn = Math.abs(dx) < DEAD_ZONE ? 0 : dx;
+  touchInput.drive = Math.abs(dy) < DRIVE_ZONE ? 0 : -Math.sign(dy);
+}
+
+const pad = $("pad");
+pad.addEventListener("pointerdown", e => {
+  if (e.target.closest("#pause")) return;
+  e.preventDefault(); // pas de clic simulé derrière
+  pad.setPointerCapture(e.pointerId);
+  const box = pad.getBoundingClientRect(), x = e.clientX, y = e.clientY;
+  const busy = role => [...fingers.values()].some(f => f.role === role);
+  let role = "aim";
+  if (e.target.closest("#fire")) role = "fire";
+  else if (x < box.left + box.width / 2 && !busy("stick")) role = "stick";
+  fingers.set(e.pointerId, { role, x, y });
+  if (role === "fire") {
+    touchInput.fire = true;
+    $("fire").classList.add("on");
+  }
+  if (role === "stick") { // la manette vient sous le pouce
+    Object.assign($("stick").style, { left: `${x - box.left}px`, top: `${y - box.top}px`, bottom: "auto" });
+  }
+});
+pad.addEventListener("pointermove", e => {
+  const finger = fingers.get(e.pointerId);
+  if (!finger) return;
+  if (finger.role === "stick") { moveStick(finger, e.clientX, e.clientY); return; }
+  // Le doigt qui tire peut aussi viser en glissant.
+  if (!game.paused && (game.state === "countdown" || game.state === "play")) {
+    game.tanks[0].turret += (e.clientX - finger.x) * TOUCH_SPEED * sensitivity;
+  }
+  finger.x = e.clientX;
+  finger.y = e.clientY;
+});
+function liftFinger(e) {
+  const finger = fingers.get(e.pointerId);
+  if (!finger) return;
+  fingers.delete(e.pointerId);
+  if (finger.role === "fire") {
+    touchInput.fire = false;
+    $("fire").classList.remove("on");
+  }
+  if (finger.role === "stick") {
+    touchInput.turn = touchInput.drive = 0;
+    $("stick").removeAttribute("style");
+    $("knob").removeAttribute("style");
+  }
+}
+pad.addEventListener("pointerup", liftFinger);
+pad.addEventListener("pointercancel", liftFinger);
+$("pause").addEventListener("click", pause);
+
+// Plein écran, couché si le téléphone l'accepte (l'iPhone refuse : le jeu reste jouable ainsi).
+async function enterFullscreen() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    await screen.orientation.lock("landscape");
+  } catch { /* refusé */ }
+}
+document.addEventListener("fullscreenchange", () => {
+  if (isTouch() && !document.fullscreenElement) pause();
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+
+// Le mode suit l'appareil, puis ce que l'on utilise vraiment (PC à écran tactile).
+if (matchMedia("(pointer: coarse)").matches) setTouch(true);
+addEventListener("pointerdown", e => setTouch(e.pointerType !== "mouse"), true);
 </script>
   <script type="module">
 // Affichage 3D. Ce module ne fait que lire l'état de `game` : les règles du jeu
@@ -2947,7 +3134,9 @@ function setLens(aspect) {
 let shownWidth = 0, shownHeight = 0, shownRatio = 0;
 
 function render(views, width, height) {
-  const ratio = Math.min(2, devicePixelRatio), time = performance.now() / 1000;
+  // Un téléphone a beaucoup de pixels et peu de puissance : on en calcule moins.
+  const finest = document.body.classList.contains("touch") ? 1.5 : 2;
+  const ratio = Math.min(finest, devicePixelRatio), time = performance.now() / 1000;
   if (width !== shownWidth || height !== shownHeight || ratio !== shownRatio) {
     [shownWidth, shownHeight, shownRatio] = [width, height, ratio];
     renderer.setPixelRatio(ratio);

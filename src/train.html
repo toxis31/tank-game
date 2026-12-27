@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="train.css">
 </head>
-<body class="train">
+<body class="train" data-tab="arenes">
   <header class="top">
     <h1>Entraînement</h1>
     <dl class="stats">
@@ -22,7 +22,7 @@
       <button id="play" type="button" class="secondary" disabled>L'affronter en 3D</button>
       <button id="open-guide" type="button" class="secondary">Guide</button>
       <a href="cours.html">Cours</a>
-      <a href="index.html">Retour au jeu</a>
+      <a href="index.html">Jeu</a>
     </div>
   </header>
 
@@ -52,6 +52,12 @@
       </section>
     </div>
   </main>
+
+  <nav class="tabs" aria-label="Affichage">
+    <button type="button" data-show="arenes" aria-pressed="true">Arènes</button>
+    <button type="button" data-show="courbes" aria-pressed="false">Courbes</button>
+    <button type="button" data-show="reglages" aria-pressed="false">Réglages</button>
+  </nav>
 
   <aside class="settings" id="settings" aria-label="Réglages"></aside>
 

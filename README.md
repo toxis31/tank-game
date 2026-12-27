@@ -10,6 +10,8 @@ Rien à télécharger :
 - [L'entraînement d'une IA](https://toxis31.github.io/tank-game/Entrainement.html)
 - [Le cours sur les réseaux de neurones](https://toxis31.github.io/tank-game/Cours.html)
 
+Sur téléphone, les pages s'adaptent : manette tactile pour le jeu (contre un bot ou votre IA), onglets pour l'entraînement.
+
 ## Lancer sur son PC
 
 Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucune installation, aucune connexion : chaque fichier contient tout ce qu'il lui faut.
@@ -35,6 +37,7 @@ src/                                       le code
   noyau.js, layers.js, net.js              couches du réseau, qui appellent le C
   trainer.js, cours-worker.js              entraînements, en arrière-plan
   view3d.js, hud.js, arena2d.js            affichage
+  touch.js                                 commandes tactiles
 version-python/                            version d'origine, tout en JavaScript, servie par Python
 ```
 

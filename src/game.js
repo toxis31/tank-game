@@ -21,6 +21,12 @@ const tracksCtx = tracks.getContext("2d");
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const keys = new Set();
+const touchInput = { turn: 0, drive: 0, fire: false }; // rempli par touch.js
+function releaseKeys() {
+  keys.clear();
+  if (isTouch()) releaseTouch();
+}
+
 function startMatch() {
   game.bots = [null, makeOpponent()];
   game.scores = [0, 0];
@@ -33,11 +39,12 @@ function readKeys(id) {
   // Seul contre le bot, on peut utiliser l'un ou l'autre jeu de touches.
   const sets = game.bots[1 - id] ? KEYS : [KEYS[id]];
   const pressed = action => sets.some(set => set[action].some(code => keys.has(code)));
+  const touch = id === 0 ? touchInput : { turn: 0, drive: 0, fire: false };
   return {
-    turn: pressed("right") - pressed("left"),
-    drive: pressed("up") - pressed("down"),
+    turn: clamp(pressed("right") - pressed("left") + touch.turn, -1, 1),
+    drive: clamp(pressed("up") - pressed("down") + touch.drive, -1, 1),
     aim: pressed("aimRight") - pressed("aimLeft"),
-    fire: pressed("fire"),
+    fire: pressed("fire") || touch.fire,
   };
 }
 
@@ -173,8 +180,9 @@ function runAction() {
   if (!audio) audio = new AudioContext();
   $("overlay").hidden = true;
   document.activeElement.blur();
-  lockMouse();
-  keys.clear();
+  if (isTouch()) enterFullscreen();
+  else lockMouse();
+  releaseKeys();
   if (game.paused) game.paused = false;
   else startMatch();
 }
@@ -182,7 +190,7 @@ function runAction() {
 function pause() {
   if (game.paused || game.state === "menu" || game.state === "gameover") return;
   game.paused = true;
-  keys.clear();
+  releaseKeys();
   showOverlay({ title: "Pause", message: "La partie vous attend.", button: "Reprendre" });
 }
 

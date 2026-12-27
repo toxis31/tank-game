@@ -28,13 +28,18 @@
     <div class="arena" id="arena">
       <canvas id="view"></canvas>
       <canvas id="canvas"></canvas>
+      <div class="pad" id="pad">
+        <div class="stick" id="stick"><i id="knob"></i></div>
+        <button id="fire" type="button">Tirer</button>
+        <button id="pause" type="button">Pause</button>
+      </div>
       <div class="overlay" id="overlay">
         <div class="card">
           <h1 id="title">Duel de tanks</h1>
           <p id="message">Premier à 5 manches. Trois impacts et votre tank explose.</p>
           <fieldset class="opponent" id="opponent">
             <legend>Adversaire</legend>
-            <label><input type="radio" name="opponent" value="humain" checked><span>2e joueur</span></label>
+            <label class="keyboard"><input type="radio" name="opponent" value="humain" checked><span>2e joueur</span></label>
             <label><input type="radio" name="opponent" value="facile"><span>Facile</span></label>
             <label><input type="radio" name="opponent" value="moyen"><span>Moyen</span></label>
             <label><input type="radio" name="opponent" value="difficile"><span>Difficile</span></label>
@@ -44,11 +49,14 @@
           <div class="controls" id="controls">
             <div class="p1">
               <h3>Joueur 1</h3>
-              <p><kbd>Z</kbd><kbd>S</kbd> avancer, reculer</p>
-              <p><kbd>Q</kbd><kbd>D</kbd> tourner</p>
-              <p><kbd>Souris</kbd> viser</p>
-              <p><kbd>Clic</kbd> ou <kbd>Espace</kbd> tirer</p>
-              <p id="alt-keys" hidden>ou les flèches et <kbd>Entrée</kbd></p>
+              <p class="keyboard"><kbd>Z</kbd><kbd>S</kbd> avancer, reculer</p>
+              <p class="keyboard"><kbd>Q</kbd><kbd>D</kbd> tourner</p>
+              <p class="keyboard"><kbd>Souris</kbd> viser</p>
+              <p class="keyboard"><kbd>Clic</kbd> ou <kbd>Espace</kbd> tirer</p>
+              <p class="fingers"><b>Pouce gauche</b> conduire</p>
+              <p class="fingers"><b>Pouce droit</b> glisser pour viser</p>
+              <p class="fingers"><b>Tirer</b> appuyer, glisser pour viser</p>
+              <p class="keyboard" id="alt-keys" hidden>ou les flèches et <kbd>Entrée</kbd></p>
             </div>
             <div class="p2">
               <h3 id="side-1">Joueur 2</h3>
@@ -59,9 +67,10 @@
                 <p><kbd>Entrée</kbd> tirer</p>
               </div>
               <p id="about-bot" hidden></p>
+              <p class="fingers"><span class="dot repair"></span>répare <span class="dot rapid"></span>tir rapide <span class="dot shield"></span>bouclier</p>
             </div>
           </div>
-          <label class="sensitivity">Sensibilité de la souris
+          <label class="sensitivity">Sensibilité de la visée
             <input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1">
           </label>
           <button id="action" type="button">Jouer</button>
@@ -89,6 +98,7 @@
   <script src="arena2d.js"></script>
   <script src="hud.js"></script>
   <script src="game.js"></script>
+  <script src="touch.js"></script>
   <script type="module" src="view3d.js"></script>
 </body>
 </html>

@@ -398,7 +398,9 @@ function setLens(aspect) {
 let shownWidth = 0, shownHeight = 0, shownRatio = 0;
 
 function render(views, width, height) {
-  const ratio = Math.min(2, devicePixelRatio), time = performance.now() / 1000;
+  // Un téléphone a beaucoup de pixels et peu de puissance : on en calcule moins.
+  const finest = document.body.classList.contains("touch") ? 1.5 : 2;
+  const ratio = Math.min(finest, devicePixelRatio), time = performance.now() / 1000;
   if (width !== shownWidth || height !== shownHeight || ratio !== shownRatio) {
     [shownWidth, shownHeight, shownRatio] = [width, height, ratio];
     renderer.setPixelRatio(ratio);

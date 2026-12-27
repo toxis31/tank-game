@@ -5,6 +5,9 @@ const hudCanvas = document.getElementById("canvas");
 const ctx = hudCanvas.getContext("2d");
 const HUD_FONT = 'Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
 
+// Vrai quand on joue au doigt (voir touch.js) : les commandes occupent le bas de l'écran.
+const isTouch = () => document.body.classList.contains("touch");
+
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
   if (game.state === "menu") return [{ x: 0, y: 0, w, h, tank: null }];
@@ -51,7 +54,8 @@ function drawHud(v, split) {
   if (t.hurt > 0) drawHurt(v, t.hurt / HURT_TIME);
   if (t.hp > 0) {
     drawCrosshair(v.w / 2, v.h / 2, t);
-    drawHullGauge(58, v.h - 58, t);
+    if (isTouch()) drawHullGauge(v.w / 2, v.h - 38, t, 0.7);
+    else drawHullGauge(58, v.h - 58, t);
   }
   drawRadar(v);
   if (split) drawText(`Joueur ${t.id + 1}`, 16, 24, 18, COLORS[t.id].light, "left");
@@ -59,7 +63,7 @@ function drawHud(v, split) {
   if (game.state === "roundEnd") drawBanner(v, game.banner);
 
   const canAim = game.state === "countdown" || game.state === "play";
-  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement) {
+  if (t.id === 0 && canAim && !game.paused && !document.pointerLockElement && !isTouch()) {
     drawText("Cliquez pour viser à la souris", v.w / 2, v.h * 0.68, 17, "#f1ead6", "center");
   }
 }
@@ -121,9 +125,10 @@ function drawHurt(v, strength) {
 }
 
 // Orientation du châssis par rapport au regard (le haut = là où l'on vise).
-function drawHullGauge(x, y, t) {
+function drawHullGauge(x, y, t, scale = 1) {
   ctx.save();
   ctx.translate(x, y);
+  ctx.scale(scale, scale);
   ctx.fillStyle = "rgb(35 38 31 / 0.7)";
   ctx.beginPath();
   ctx.arc(0, 0, 42, 0, Math.PI * 2);
@@ -142,9 +147,10 @@ function drawHullGauge(x, y, t) {
 }
 
 function drawRadar(v) {
-  const w = Math.min(240, v.w * 0.26, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
+  const touch = isTouch(), share = touch && v.w < v.h * 1.3 ? 0.36 : 0.26;
+  const w = Math.min(240, v.w * share, v.h * 0.42 * COLS / ROWS), k = w / W, h = H * k;
   ctx.save();
-  ctx.translate(v.w - w - 16, v.h - h - 16);
+  ctx.translate(v.w - w - 16, touch ? 16 : v.h - h - 16);
   ctx.fillStyle = "rgb(35 38 31 / 0.82)";
   ctx.fillRect(-5, -5, w + 10, h + 10);
   ctx.beginPath();

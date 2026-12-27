@@ -167,6 +167,66 @@ footer {
   .controls { gap: 12px; margin-top: 12px; }
   button { margin-top: 14px; }
 }
+
+/* ---------- Mode tactile (classe posée par touch.js) ---------- */
+.pad, .fingers { display: none; }
+.touch .keyboard, .touch footer { display: none; }
+.touch .fingers { display: block; }
+.touch .fingers .dot { margin: 0 3px 0 6px; }
+.touch .game { height: 100dvh; overscroll-behavior: none; }
+.touch .hud { height: 46px; padding: 0 12px; }
+.touch .hud .effect { display: none; }
+.touch .player { grid-template-columns: auto auto; justify-content: start; gap: 2px 10px; }
+.touch .player h2 { font-size: 16px; white-space: nowrap; }
+.touch .score { font-size: 30px; }
+.touch .card { padding: 16px 20px; }
+.touch .card h1 { font-size: 28px; }
+.touch .opponent { margin-top: 12px; }
+.touch .opponent span { padding: 10px 14px; }
+.touch .controls, .touch .sensitivity { margin-top: 12px; }
+.touch .train-link { display: inline-block; margin: 14px 0 0 14px; padding: 6px 0; }
+
+.touch .pad {
+  position: absolute; inset: 0; display: block;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.stick, #fire, #pause { position: absolute; margin: 0; background: rgb(35 38 31 / 0.55); }
+.stick {
+  left: 92px; bottom: 26px; width: 116px; height: 116px; transform: translateX(-50%);
+  border: 2px solid rgb(241 234 214 / 0.55); border-radius: 50%; pointer-events: none;
+}
+.stick[style] { transform: translate(-50%, -50%); }
+.stick i { position: absolute; left: 32px; top: 32px; width: 48px; height: 48px; border-radius: 50%; background: rgb(241 234 214 / 0.85); }
+#fire {
+  right: 24px; bottom: 26px; width: 96px; height: 96px; padding: 0;
+  border: 2px solid rgb(241 234 214 / 0.7); border-radius: 50%; background: rgb(194 69 45 / 0.75); color: #fff;
+}
+#fire.on { background: #e0442a; }
+#pause { left: 12px; top: 12px; padding: 11px 16px; font-size: 15px; color: var(--text); }
+
+/* Téléphone debout : la vue en haut, les commandes dessous. */
+@media (orientation: portrait) {
+  .touch .hud { height: 52px; }
+  .touch .player { grid-template-columns: auto; }
+  .touch .arena { background: var(--ground); }
+  .touch .arena canvas { height: calc(100% - 210px); }
+  .touch .stick { left: 27%; bottom: 46px; }
+  .touch #fire { right: calc(27% - 48px); bottom: 56px; }
+  .touch .controls { grid-template-columns: 1fr; gap: 10px; }
+}
+/* Téléphone couché : peu de hauteur, le menu s'étale en largeur. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .touch .card { width: min(720px, 96%); padding: 10px 20px; }
+  .touch .card h1 { font-size: 24px; margin-bottom: 2px; }
+  .touch .opponent { margin-top: 6px; }
+  .touch .opponent legend, .touch .sensitivity:has(~ #quit[hidden]) { display: none; } /* la sensibilité reste dans la pause */
+  .touch .opponent span { padding: 8px 14px; }
+  .touch .controls, .touch .sensitivity { margin-top: 8px; }
+  .touch .controls p { margin-top: 2px; font-size: 14px; }
+  .touch .controls h3 { font-size: 16px; margin-bottom: 2px; }
+  .touch .card button { margin-top: 8px; }
+  .touch .train-link { margin-top: 8px; }
+}
 </style>
   <style>
 /* Page « Cours » (complète style.css) */
@@ -1970,7 +2030,7 @@ const MAP_COLORS = ["#4b5257", "#b0613f", "#e0a526", "#4f9a4a", "#23261f"]; // o
 function drawMind(canvas, d) {
   const { g, w, h } = fitCanvas(canvas);
   if (!d) return;
-  const LABEL = 15, side = h - LABEL;
+  const LABEL = 15, side = Math.min(h - LABEL, w * 0.45);
   const label = (text, x) => {
     g.font = '12px "Segoe UI", system-ui, sans-serif';
     g.textAlign = "left";
@@ -2034,7 +2094,7 @@ function drawMind(canvas, d) {
     }
     g.globalAlpha = 1;
   }
-  label(d.filters.label || `${count} filtres de convolution`, x0);
+  label(space < 130 ? "Filtres" : d.filters.label || `${count} filtres de convolution`, x0);
 }
 
 function drawDecision(g, [turn, drive, fire], x, w, h) {

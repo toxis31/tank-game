@@ -681,6 +681,11 @@ $("guide").addEventListener("click", e => { if (e.target === $("guide")) $("guid
 $("run").addEventListener("click", () => setRunning(!running));
 $("play").addEventListener("click", challenge);
 $("back").addEventListener("click", () => follow(false));
+// Sur téléphone, les onglets montrent une partie de la page à la fois (voir train.css).
+document.querySelectorAll("[data-show]").forEach(button => button.addEventListener("click", () => {
+  document.body.dataset.tab = button.dataset.show;
+  document.querySelectorAll("[data-show]").forEach(b => b.setAttribute("aria-pressed", b === button));
+}));
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("guide").open) follow(false); });
 
 let previous = performance.now(), chartsDue = 0;
@@ -692,8 +697,8 @@ function frame(now) {
   previous = now;
   advanceFrames(seconds);
   if (following && shown) drawFollowed(seconds);
-  else drawArenas();
-  if (now > chartsDue) {
+  else if ($("arenas").clientWidth) drawArenas();
+  if (now > chartsDue && $("mind").clientWidth) { // pas masqués par un onglet (téléphone)
     chartsDue = now + 200;
     showMind();
     drawChart("chart-win", "win", percent, [0, 1]);
