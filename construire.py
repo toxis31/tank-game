@@ -1,6 +1,7 @@
 """Fabrique les pages autonomes a partir du dossier src.
 
-    py construire.py          assemble Tank.html, Entrainement.html et Cours.html
+    py construire.py          assemble Tank.html, Entrainement.html, Cours.html
+                              et version-realiste/Tank-realiste.html
     py construire.py --c      recompile aussi src/nn.c (demande : py -m pip install ziglang)
 
 Chaque page contient tout ce qu'il lui faut (code, styles, 3D, calculs en C) :
@@ -17,7 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 PAGES_C = 16  # memoire minimale du module C, en pages de 64 ko (voir NN_PAGES)
+REAL = ROOT / "version-realiste"
 PAGES = {"index.html": "Tank.html", "train.html": "Entrainement.html", "cours.html": "Cours.html"}
+REAL_PAGE = "version-realiste/Tank-realiste.html"
 
 
 def read(name):
@@ -68,24 +71,28 @@ def script(name):
     return code
 
 
-def module(name):
+def module(code):
     """view3d.js et three.js, reunis : un module ne peut pas en charger un autre sans serveur."""
-    code = read(name)
     found = re.search(r'import \* as THREE from "\./(.*?)";', code)
     library = base64.b64encode((SRC / found.group(1)).read_bytes()).decode()
     return code.replace(found.group(0), f'const THREE = await import("data:text/javascript;base64,{library}");')
 
 
-def build_page(source, target):
+def build_page(source, target, view=None):
     html = read(source)
     html = re.sub(r'<link rel="stylesheet" href="(.*?)">',
                   lambda m: f"<style>\n{read(m.group(1))}</style>", html)
     html = re.sub(r'<script src="(.*?)"></script>',
                   lambda m: f"<script>\n{in_script(script(m.group(1)))}</script>", html)
     html = re.sub(r'<script type="module" src="(.*?)"></script>',
-                  lambda m: f'<script type="module">\n{in_script(module(m.group(1)))}</script>', html)
+                  lambda m: f'<script type="module">\n{in_script(module(view or read(m.group(1))))}</script>', html)
+    if view:  # memes regles, memes menus ; seuls l'affichage 3D et les liens changent
+        html = html.replace("<title>Duel de tanks", "<title>Duel de tanks, version réaliste")
+        html = html.replace('href="realiste.html">Version réaliste', 'href="../Tank.html">Version d\'origine')
     for old, new in PAGES.items():
+        new = "../" + new if view else new
         html = re.sub(rf'(href ?= ?")' + re.escape(old), lambda m: m.group(1) + new, html)
+    html = html.replace('href="realiste.html"', f'href="{REAL_PAGE}"')
     left = re.findall(r'(?:src|href)="(?!data:|#)[^"$]*\.(?:js|css)"', html)
     if left:
         raise SystemExit(f"{target} depend encore de : {left}")
@@ -98,3 +105,5 @@ if __name__ == "__main__":
         compile_c()
     for source, target in PAGES.items():
         build_page(source, target)
+    parts = sorted(REAL.glob("[0-9]-*.js"))
+    build_page("index.html", REAL_PAGE, "\n".join(part.read_text(encoding="utf-8") for part in parts))
