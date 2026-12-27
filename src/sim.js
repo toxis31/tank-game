@@ -8,7 +8,8 @@
 const WINS_NEEDED = 5;
 const MAX_HP = 3;
 const TANK = { radius: 16, forward: 135, reverse: 90, turn: 2.7, aimTurn: 2 };
-const SHELL = { radius: 4, speed: 380, bounces: 1, maxAlive: 3, cooldown: 0.45, rapidCooldown: 0.16 };
+// graze : part maximale de la vitesse dirigée vers l'acier pour ricocher (1 = toujours)
+const SHELL = { radius: 4, speed: 380, bounces: 1, maxAlive: 3, cooldown: 0.45, rapidCooldown: 0.16, graze: 1 };
 const ROUND_PAUSE = 2.2, HURT_TIME = 0.45;
 const BONUS = { every: 7, max: 2, radius: 13, rapidTime: 7 };
 
@@ -281,7 +282,7 @@ function updateShell(s, dt) {
     }
     s[pos] = before;
     burst(s.x, s.y, ["#fff3c4", "#e0a526"], 5, 90);
-    if (s.bounces <= 0) return false;
+    if (s.bounces <= 0 || Math.abs(s[vel]) > SHELL.graze * SHELL.speed) return false;
     s.bounces--;
     s.bounced = true;
     s[vel] *= -1;
@@ -290,7 +291,8 @@ function updateShell(s, dt) {
 
   for (const t of game.tanks) {
     if (t.id === s.owner && !s.bounced) continue;
-    if (span(t.x - s.x, t.y - s.y) < TANK.radius + SHELL.radius) {
+    if (s.glanced !== t.id && span(t.x - s.x, t.y - s.y) < TANK.radius + SHELL.radius) {
+      if (game.heavy && glanceOff(t, s)) continue; // dévié par le blindage, voir conduite.js
       damage(t, s);
       return false;
     }

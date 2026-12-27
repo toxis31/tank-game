@@ -143,6 +143,7 @@ function render(views, width, height) {
   syncWalls((x, y) => { if (game.state === "play") EFFECTS.collapse((x + 0.5) * CELL, (y + 0.5) * CELL); });
   syncTanks(live, time);
   if (live) watchGame(live);
+  updateSounds(live);
   updatePuffs(live);
   syncShells();
   syncBonuses(time);
@@ -193,4 +194,4 @@ function render(views, width, height) {
   apply(finalPass, null);
 }
 
-window.view3d = { render, info: renderer.info };
+window.view3d = { render, info: renderer.info, RECIPES, LOOPS };

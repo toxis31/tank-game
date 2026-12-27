@@ -52,7 +52,7 @@ const puffMesh = (() => {
 const SMOKE = [0.34, 0.31, 0.28], DUST = [0.5, 0.39, 0.26], SOOT = [0.045, 0.042, 0.04], BRICK = [0.36, 0.2, 0.14], WHITE = [0.6, 0.57, 0.52];
 const spray = (v, s) => v + (Math.random() - 0.5) * s;
 function puff(x, y, z, { vx = 0, vy = 0, vz = 0, life = 1, size = 8, grow = 10, color = SMOKE, alpha = 0.5, glow = 0, drag = 2, lift = 0, fire = false }) {
-  if (graphics.effects === 0 && Math.random() < 0.6) return;
+  if (graphics.effects === 0 && !glow && Math.random() < 0.6) return;
   if (puffs.length >= [140, 380, MAX_PUFFS][graphics.effects]) puffs.shift();
   puffs.push({ x, y, z, vx, vy, vz, life, total: life, size, grow, color, alpha, glow, drag, lift, fire, turn: Math.random() * 6.3, spin: (Math.random() - 0.5) * 1.2 });
 }
@@ -64,7 +64,11 @@ function flash(x, y, z, power) {
 }
 
 const EFFECTS = {
-  shot(x, z, a) {
+  shot(x, z, a, owner) {
+    const own = Math.min(...(game.bots[1] ? [game.tanks[0]] : game.tanks).map(t => Math.hypot(t.x - x, t.y - z))) < 25;
+    playSound(own && !thirdPerson ? "cannon" : "shot", x, z);
+    if (own) playSound("breech", x, z, { power: 0.4, wait: 0.28 });
+    ejectCase(owner);
     const c = Math.cos(a), s = Math.sin(a), mx = x + c * 35, mz = z + s * 35;
     flash(mx + c * 8, GUN_HEIGHT + 6, mz + s * 8, 9000);
     for (let i = 0; i < 7; i++) puff(mx + c * i * 2.6, GUN_HEIGHT, mz + s * i * 2.6, { life: 0.09 + Math.random() * 0.05, size: 13 - i * 1.3, grow: 30, color: [9, 4.6, 1.5], alpha: 0.75, glow: 1 });
@@ -73,19 +77,34 @@ const EFFECTS = {
       puff(mx, GUN_HEIGHT, mz, { vx: spray(c * v, 34), vy: spray(6, 14), vz: spray(s * v, 34), life: 0.5 + Math.random() * 0.8, size: 5, grow: 26, color: WHITE, alpha: 0.32, drag: 3.6, lift: 6 });
     }
     for (let i = 0; i < 8; i++) puff(mx + spray(0, 14), 2, mz + spray(0, 14), { vx: spray(c * 22, 50), vy: 5, vz: spray(s * 22, 50), life: 0.7 + Math.random() * 0.5, size: 8, grow: 24, color: DUST, alpha: 0.25, drag: 3 });
+    for (const side of [-1, 1]) for (let i = 0; i < 5; i++) { // frein de bouche : deux jets sur les côtés
+      const v = 60 + i * 26;
+      puff(mx - c * 3, GUN_HEIGHT, mz - s * 3, { vx: -s * side * v - c * 14, vy: spray(2, 8), vz: c * side * v - s * 14, life: 0.28 + Math.random() * 0.35, size: 5, grow: 30, color: i < 2 ? [5, 2.6, 0.9] : WHITE, alpha: 0.4, glow: i < 2 ? 0.8 : 0, drag: 5 });
+    }
   },
   sparks(x, y, z, n) {
     flash(x, y, z, 2500);
     puff(x, y, z, { life: 0.1, size: 17, grow: 40, color: [7, 4.4, 2], alpha: 0.8, glow: 1 });
     for (let i = 0; i < n; i++) puff(x, y, z, { vx: spray(0, 230), vy: Math.random() * 110, vz: spray(0, 230), life: 0.18 + Math.random() * 0.3, size: 1.2, grow: -1.5, color: [12, 6, 1.6], alpha: 1, glow: 1, drag: 1.4, lift: -190 });
   },
+  // Obus qui éclate : éclair, gerbe d'étincelles et de poussière dans l'axe (nx, nz) du mur
+  burstOn(x, y, z, nx, nz, color) {
+    flash(x + nx * 8, y, z + nz * 8, 14000);
+    for (let i = 0; i < 5; i++) puff(x + nx * i * 2, y, z + nz * i * 2, { life: 0.1 + Math.random() * 0.06, size: 12, grow: 60, color: [9, 4.2, 1.2], alpha: 0.75, glow: 1 });
+    for (let i = 0; i < 26; i++) { const v = 60 + Math.random() * 260; puff(x, y, z, { vx: nx * v + spray(0, 190), vy: spray(50, 180), vz: nz * v + spray(0, 190), life: 0.2 + Math.random() * 0.4, size: 1.1, grow: -1.2, color: [12, 6, 1.6], alpha: 1, glow: 1, drag: 1.6, lift: -200 }); }
+    for (let i = 0; i < 14; i++) { const v = 20 + Math.random() * 90; puff(x, y, z, { vx: nx * v + spray(0, 50), vy: spray(16, 34), vz: nz * v + spray(0, 50), life: 0.7 + Math.random() * 1.1, size: 7, grow: 26, color: i % 3 ? color : SOOT, alpha: 0.45, drag: 2.8 }); }
+  },
   impact(x, y, z, color) {
     for (let i = 0; i < 9; i++) puff(x, y, z, { vx: spray(0, 60), vy: 6 + Math.random() * 28, vz: spray(0, 60), life: 0.6 + Math.random() * 0.7, size: 6, grow: 24, color, alpha: 0.42, drag: 2.6 });
   },
   collapse(x, z) {
+    playSound("collapse", x, z);
+    playSound("blast", x, z, { power: 0.8 });
+    flash(x, GUN_HEIGHT, z, 12000);
     for (let i = 0; i < 34; i++) puff(spray(x, 40), Math.random() * 36, spray(z, 40), { vx: spray(0, 56), vy: spray(6, 24), vz: spray(0, 56), life: 0.9 + Math.random() * 1.5, size: 13, grow: 24, color: i % 3 ? BRICK : DUST, alpha: 0.42, drag: 1.9 });
   },
   explosion(x, z) {
+    playSound("explosion", x, z, { power: 1.3 });
     flash(x, 34, z, 60000);
     for (let i = 0; i < 26; i++) {
       const a = Math.random() * 6.3, v = 25 + Math.random() * 95;
@@ -97,31 +116,140 @@ const EFFECTS = {
   },
 };
 
+// ---------- Marques d'impact et douilles ----------
+const markTexture = (() => { // trou noirci, métal ou béton éclaté autour
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const burn = g.createRadialGradient(64, 64, 6, 64, 64, 62);
+  burn.addColorStop(0, "rgb(8 7 6 / 1)");
+  burn.addColorStop(0.3, "rgb(20 16 13 / 0.85)");
+  burn.addColorStop(1, "rgb(30 24 20 / 0)");
+  g.fillStyle = burn;
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 46; i++) {
+    const turn = rnd() * 6.3, from = 9 + rnd() * 6, to = from + 6 + rnd() * 30;
+    g.strokeStyle = i % 3 ? "rgb(12 10 9 / 0.5)" : "rgb(170 160 145 / 0.5)";
+    g.lineWidth = 0.6 + rnd() * 1.6;
+    g.beginPath();
+    g.moveTo(64 + Math.cos(turn) * from, 64 + Math.sin(turn) * from);
+    g.lineTo(64 + Math.cos(turn) * to, 64 + Math.sin(turn) * to);
+    g.stroke();
+  }
+  g.fillStyle = "#050404";
+  g.beginPath();
+  g.arc(64, 64, 9, 0, 7);
+  g.fill();
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+})();
+const MAX_MARKS = 60, MAX_CASES = 16;
+const marks = instances(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({
+  map: markTexture, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, clippingPlanes: [wallCut],
+}), MAX_MARKS, false);
+marks.count = 0;
+marks.renderOrder = 3;
+let markCount = 0, markRound = 0;
+function addMark(x, y, z, nx, nz, size) {
+  const i = markCount++ % MAX_MARKS;
+  put(marks, i, x + nx * 0.25, y, z + nz * 0.25, 0, Math.atan2(nx, nz), rnd() * 6.3, size);
+  marks.count = Math.min(MAX_MARKS, markCount);
+  marks.instanceMatrix.needsUpdate = true;
+}
+
+const cases = instances(new THREE.CylinderGeometry(0.65, 0.75, 4, 10).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#b98a3c", metalness: 0.9, roughness: 0.35 }), MAX_CASES);
+cases.count = 0;
+const brass = [];
+function ejectCase(owner) { // la douille sort par l'arrière de la tourelle
+  const t = game.tanks[owner], a = gunAngle(t);
+  brass.push({ x: t.x - Math.cos(a) * 13, y: 20, z: t.y - Math.sin(a) * 13, vx: spray(-Math.cos(a) * 26 - Math.sin(a) * 34, 16), vy: 34, vz: spray(-Math.sin(a) * 26 + Math.cos(a) * 34, 16), roll: Math.random() * 6, turn: Math.random() * 6, spin: 9 + Math.random() * 8 });
+  if (brass.length > MAX_CASES) brass.shift();
+}
+function updateCases(dt) {
+  if (markRound !== game.round) { markRound = game.round; markCount = marks.count = brass.length = 0; } // nouveau terrain
+  brass.forEach((b, i) => {
+    if (b.spin) {
+      b.vy -= 190 * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+      b.roll += b.spin * dt;
+      if (b.y < 0.9) {
+        b.y = 0.9;
+        if (b.vy > -16) { b.spin = 0; b.roll = 0; }
+        b.vy *= -0.32; b.vx *= 0.5; b.vz *= 0.5;
+      }
+    }
+    put(cases, i, b.x, b.y, b.z, 0, b.turn, b.roll);
+  });
+  cases.count = brass.length;
+  cases.instanceMatrix.needsUpdate = true;
+}
+
 // ---------- Ce qui se passe dans la partie ----------
 const watched = new Map();  // obus en vol -> dernière position connue
-const health = [null, null], due = { dust: [0, 0], fire: [0, 0], trail: 0 };
+const health = [null, null], fired = new WeakMap(), due = { dust: [0, 0], fire: [0, 0] };
+
+// La trajectoire tombe un peu avec la distance. Seulement visuel : le jeu reste sur un plan.
+const shellHeight = age => Math.max(7, GUN_HEIGHT - 11 * age * age);
+
+// Un obus a disparu entre deux images : on prolonge sa course pour trouver ce qu'il a touché.
+function shellEnd({ x, y, vx, vy, age }) {
+  const speed = Math.hypot(vx, vy) || 1, stepX = vx / speed * 2, stepY = vy / speed * 2;
+  for (let i = 0; i < speed * 0.13 / 2; i++) {
+    const foe = game.tanks.find(t => Math.hypot(t.x - x, t.y - y) < TANK.radius + SHELL.radius + 2 && t.hurt > HURT_TIME - 0.2);
+    if (foe) {
+      EFFECTS.burstOn(x, GUN_HEIGHT - 4, y, -vx / speed, -vy / speed, SOOT);
+      playSound("armor", x, y, { power: 1.2 });
+      return;
+    }
+    const alongX = tileAt(x + stepX, y) !== ".", alongY = !alongX && tileAt(x + stepX, y + stepY) !== ".";
+    if (alongX || alongY) {
+      const nx = alongX ? -Math.sign(stepX) : 0, nz = alongY ? -Math.sign(stepY) : 0, h = shellHeight(age);
+      const outside = x + stepX < 0 || y + stepY < 0 || x + stepX >= W || y + stepY >= H;
+      EFFECTS.burstOn(x, h, y, nx, nz, DUST);
+      addMark(alongX ? Math.round((x + stepX) / CELL) * CELL : x, h, alongY ? Math.round((y + stepY) / CELL) * CELL : y, nx, nz, 13 + Math.random() * 5);
+      playSound(outside ? "blast" : "steel", x, y);
+      return;
+    }
+    x += stepX;
+    y += stepY;
+  } // rien : une brique vient de tomber (voir collapse) ou la manche est finie
+}
+
 function watchGame(dt) {
   const flying = new Set(game.shells);
+  game.tanks.forEach((t, i) => {
+    if (t.shots === (fired.get(t) || 0)) return;
+    fired.set(t, t.shots);
+    const a = gunAngle(t);
+    EFFECTS.shot(t.x, t.y, a, i);
+    // À bout portant, l'obus peut déjà avoir touché avant la première image.
+    if (!game.shells.some(s => s.owner === i && !watched.has(s))) shellEnd({ x: t.x, y: t.y, vx: Math.cos(a) * SHELL.speed, vy: Math.sin(a) * SHELL.speed, age: 0 });
+  });
   for (const s of game.shells) {
-    const seen = watched.get(s);
-    if (!seen) { if (game.tanks[s.owner]) EFFECTS.shot(game.tanks[s.owner].x, game.tanks[s.owner].y, Math.atan2(s.vy, s.vx)); }
-    else if (s.bounced && !seen.bounced) EFFECTS.sparks(s.x, GUN_HEIGHT, s.y, 16);
-    watched.set(s, { x: s.x, y: s.y, bounced: s.bounced });
+    const seen = watched.get(s) || { x: s.x, y: s.y, age: 0, near: false };
+    if (s.bounced && !seen.bounced) {
+      const h = shellHeight(seen.age);
+      EFFECTS.sparks(s.x, h, s.y, 24);
+      EFFECTS.impact(s.x, h, s.y, DUST);
+      playSound("ricochet", s.x, s.y);
+    }
+    // Fine traînée de vapeur, régulière quelle que soit la vitesse d'affichage
+    const gone = Math.hypot(s.x - seen.x, s.y - seen.y), owner = game.tanks[s.owner];
+    for (let d = 0; d < gone; d += 13) {
+      const x = mix(s.x, seen.x, d / gone), y = mix(s.y, seen.y, d / gone);
+      if (Math.hypot(x - owner.x, y - owner.y) > 36) puff(x, shellHeight(seen.age), y, { life: 0.35, size: 1.6, grow: 8, color: WHITE, alpha: 0.13 });
+    }
+    const listener = game.tanks[0];
+    if (!seen.near && s.owner !== 0 && listener.hp > 0 && Math.hypot(s.x - listener.x, s.y - listener.y) < 85) { seen.near = true; playSound("flyby", s.x, s.y, { power: 0.7 }); }
+    watched.set(s, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, bounced: s.bounced, near: seen.near, age: seen.age + dt });
   }
   for (const [s, seen] of watched) {
     if (flying.has(s)) continue;
     watched.delete(s);
-    if (game.state === "play" || game.state === "roundEnd") {
-      const x = seen.x, y = seen.y, near = game.tanks.some(t => Math.hypot(t.x - x, t.y - y) < 34);
-      EFFECTS.sparks(x, GUN_HEIGHT, y, near ? 34 : 14);
-      EFFECTS.impact(x, GUN_HEIGHT, y, near ? SOOT : DUST);
-    }
+    if (game.state === "play" || game.state === "roundEnd") shellEnd(seen);
   }
-  due.trail -= dt;
-  if (due.trail <= 0) {
-    due.trail = 0.022;
-    for (const s of game.shells) puff(s.x, GUN_HEIGHT, s.y, { life: 0.5, size: 2.4, grow: 9, color: WHITE, alpha: 0.2 });
-  }
+  updateCases(dt);
   game.tanks.forEach((t, i) => {
     if (health[i] > 0 && t.hp <= 0) EFFECTS.explosion(t.x, t.y);
     health[i] = t.hp;
@@ -179,22 +307,43 @@ function showPuffs() { // de la plus lointaine à la plus proche, pour chaque ca
 }
 
 // ---------- Obus, bonus, éclats ----------
+// L'obus : ogive d'acier, ceinture de cuivre, et le traceur qui brûle derrière lui.
+const shellShape = (() => {
+  const paint = (points, color) => {
+    const g = new THREE.LatheGeometry(points.map(q => new THREE.Vector2(...q)), 14).rotateZ(-Math.PI / 2).toNonIndexed(), c = new THREE.Color(color), data = [];
+    for (let i = 0; i < g.attributes.position.count; i++) data.push(c.r, c.g, c.b);
+    g.setAttribute("color", new THREE.Float32BufferAttribute(data, 3));
+    return g;
+  };
+  const parts = [paint([[0, -3.4], [1, -3.4], [1.1, -2.6]], "#2b2926"), paint([[1.18, -2.6], [1.18, -1.9]], "#b5713a"), paint([[1.1, -1.9], [1.1, 0.6], [0.95, 1.9], [0.6, 3.1], [0, 4.2]], "#6b6a63")];
+  const whole = new THREE.BufferGeometry();
+  for (const [name, n] of [["position", 3], ["normal", 3], ["color", 3]]) whole.setAttribute(name, new THREE.Float32BufferAttribute(parts.flatMap(g => [...g.attributes[name].array]), n));
+  return whole;
+})();
+const streakShape = new THREE.ConeGeometry(0.75, 1, 8, 1, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0); // pointe vers l'arrière
+const shellSteel = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.35 });
+const TRACER = [new THREE.Color(0.9, 3.4, 3), new THREE.Color(4.4, 1.5, 0.6)];
+const streakMaterials = TRACER.map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
 const shellPool = Array.from({ length: SHELL.maxAlive * 2 }, () => {
-  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(1.1, 6, 4, 8).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5, 2) }));
+  const mesh = new THREE.Mesh(shellShape, shellSteel), streak = new THREE.Mesh(streakShape, streakMaterials[0]);
+  streak.position.x = -3;
+  mesh.add(streak);
+  mesh.castShadow = true;
+  mesh.rotation.order = "YZX";
   scene.add(mesh);
-  return mesh;
+  return { mesh, streak };
 });
-const TRACER = [new THREE.Color(2.2, 8, 7), new THREE.Color(10, 3.6, 1.6)];
 function syncShells() {
-  shellPool.forEach((mesh, i) => {
+  shellPool.forEach(({ mesh, streak }, i) => {
     const s = game.shells[i];
     mesh.visible = !!s;
     if (!s) return;
-    const owner = game.tanks[s.owner];
-    if (!s.bounced && Math.hypot(s.x - owner.x, s.y - owner.y) < 33) mesh.visible = false; // encore dans le canon
-    mesh.material.color.copy(TRACER[s.owner]);
-    mesh.position.set(s.x, GUN_HEIGHT, s.y);
-    mesh.rotation.y = -Math.atan2(s.vy, s.vx);
+    const owner = game.tanks[s.owner], out = Math.hypot(s.x - owner.x, s.y - owner.y), age = (watched.get(s) || { age: 0 }).age;
+    if (!s.bounced && out < 33) mesh.visible = false; // encore dans le canon
+    mesh.position.set(s.x, shellHeight(age), s.y);
+    mesh.rotation.set(calmMotion ? 0 : age * 60, -Math.atan2(s.vy, s.vx), -22 * age / SHELL.speed); // tourne sur lui-même, pique un peu
+    streak.material = streakMaterials[s.owner];
+    streak.scale.x = s.bounced ? 14 : Math.min(SHELL.speed / 18, out - 30);
   });
 }
 

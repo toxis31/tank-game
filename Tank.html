@@ -328,11 +328,12 @@ footer {
     <h2 id="reglages-title">Réglages</h2>
     <h3>Jeu</h3>
     <label><span>Vue à la 3e personne</span><input type="checkbox" id="third-person"></label>
-    <label><span>Conduite</span>
+    <label><span>Conduite et tirs</span>
       <select id="drive-mode"><option value="arcade">Arcade</option><option value="realiste">Réaliste</option></select>
     </label>
-    <p>Réaliste : le char a de l'inertie et la tourelle suit votre regard avec du retard. La croix montre où vous regardez, le cercle où pointe le canon.<span class="keyboard"> Maintenez <kbd>C</kbd> pour regarder autour de vous.</span></p>
+    <p>Réaliste : le char a de l'inertie et la tourelle suit votre regard avec du retard. La croix montre où vous regardez, le cercle où pointe le canon. Les obus sont rapides, longs à recharger, et ricochent s'ils arrivent de biais.<span class="keyboard"> Maintenez <kbd>C</kbd> pour regarder autour de vous.</span></p>
     <label><span>Sensibilité de la visée</span><input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1"></label>
+    <label><span>Volume</span><input type="range" id="volume" min="0" max="100" step="5" value="100"></label>
     <h3>Image</h3>
     <label><span>Qualité</span>
       <select id="quality">
@@ -362,7 +363,8 @@ footer {
 const WINS_NEEDED = 5;
 const MAX_HP = 3;
 const TANK = { radius: 16, forward: 135, reverse: 90, turn: 2.7, aimTurn: 2 };
-const SHELL = { radius: 4, speed: 380, bounces: 1, maxAlive: 3, cooldown: 0.45, rapidCooldown: 0.16 };
+// graze : part maximale de la vitesse dirigée vers l'acier pour ricocher (1 = toujours)
+const SHELL = { radius: 4, speed: 380, bounces: 1, maxAlive: 3, cooldown: 0.45, rapidCooldown: 0.16, graze: 1 };
 const ROUND_PAUSE = 2.2, HURT_TIME = 0.45;
 const BONUS = { every: 7, max: 2, radius: 13, rapidTime: 7 };
 
@@ -635,7 +637,7 @@ function updateShell(s, dt) {
     }
     s[pos] = before;
     burst(s.x, s.y, ["#fff3c4", "#e0a526"], 5, 90);
-    if (s.bounces <= 0) return false;
+    if (s.bounces <= 0 || Math.abs(s[vel]) > SHELL.graze * SHELL.speed) return false;
     s.bounces--;
     s.bounced = true;
     s[vel] *= -1;
@@ -644,7 +646,8 @@ function updateShell(s, dt) {
 
   for (const t of game.tanks) {
     if (t.id === s.owner && !s.bounced) continue;
-    if (span(t.x - s.x, t.y - s.y) < TANK.radius + SHELL.radius) {
+    if (s.glanced !== t.id && span(t.x - s.x, t.y - s.y) < TANK.radius + SHELL.radius) {
+      if (game.heavy && glanceOff(t, s)) continue; // dévié par le blindage, voir conduite.js
       damage(t, s);
       return false;
     }
@@ -1073,7 +1076,7 @@ function stepGhostShell(s) {
     if (tile === ".") continue;
     if (tile === "b") return "brick";
     s[pos] = before;
-    if (s.bounces-- <= 0) return "gone";
+    if (s.bounces-- <= 0 || Math.abs(s[vel]) > SHELL.graze * SHELL.speed) return "gone";
     s.bounced = true;
     s[vel] *= -1;
   }
@@ -1086,6 +1089,7 @@ function traceShot(me, angle, foe) {
   const grid = game.grid, near = TANK.radius ** 2, self = (TANK.radius + SHELL.radius) ** 2;
   let x = me.x, y = me.y, bounces = SHELL.bounces, bounced = false;
   let dx = Math.cos(angle) * SHELL.speed * LOOK_STEP, dy = Math.sin(angle) * SHELL.speed * LOOK_STEP;
+  const graze = SHELL.graze * SHELL.speed * LOOK_STEP; // au-delà, l'obus éclate au lieu de ricocher
   let col = Math.floor(x / CELL), row = Math.floor(y / CELL); // case actuelle, toujours libre
   for (;;) {
     x += dx;
@@ -1096,7 +1100,7 @@ function traceShot(me, angle, foe) {
       else if (tile === "b") return "brick";
       else {
         x -= dx;
-        if (bounces-- <= 0) return "gone";
+        if (bounces-- <= 0 || Math.abs(dx) > graze) return "gone";
         bounced = true;
         dx = -dx;
       }
@@ -1109,7 +1113,7 @@ function traceShot(me, angle, foe) {
       else if (tile === "b") return "brick";
       else {
         y -= dy;
-        if (bounces-- <= 0) return "gone";
+        if (bounces-- <= 0 || Math.abs(dy) > graze) return "gone";
         bounced = true;
         dy = -dy;
       }
@@ -2010,6 +2014,11 @@ const HEAVY = {
   spring: 90, damping: 8,    // suspension
 };
 
+// Obus réalistes : rapides, longs à recharger, et qui ne ricochent qu'en frôlant l'acier.
+const ARCADE_SHELL = { ...SHELL };
+const HEAVY_SHELL = { speed: 820, cooldown: 1.7, rapidCooldown: 0.75, graze: 0.45 };
+const GLANCE = 0.4; // blindage : dévie un obus arrivant à plus de 66° de la perpendiculaire
+
 const approach = (value, goal, step) => value + clamp(goal - value, -step, step);
 
 function startHeavy(t) {
@@ -2018,6 +2027,7 @@ function startHeavy(t) {
 
 function setHeavy(on) {
   game.heavy = on;
+  Object.assign(SHELL, on ? HEAVY_SHELL : ARCADE_SHELL);
   if (!on) for (const t of game.tanks) delete t.look;
 }
 
@@ -2039,6 +2049,7 @@ function setGlancing(on) {
 function driveHeavy(t, input, dt) {
   if (t.look === undefined) startHeavy(t);
   const bot = !!game.bots[t.id];
+  t.deflected = Math.max(0, (t.deflected || 0) - dt);
 
   // Châssis. Les bots visent avec lui : leur rotation démarre plus vite.
   t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? 40 : HEAVY.spin) * dt);
@@ -2080,9 +2091,29 @@ function driveHeavy(t, input, dt) {
   t.roll = clamp(t.roll + t.rollV * dt, -0.1, 0.1);
 }
 
+// L'obus glisse-t-il sur le blindage ? On cherche la plaque touchée (avant, arrière ou flanc)
+// et l'angle d'arrivée. Un coup trop rasant est dévié sans dégât.
+function glanceOff(t, s) {
+  if (t.shield || t.safe > 0) return false;
+  const c = Math.cos(t.angle), n = Math.sin(t.angle), dx = s.x - t.x, dy = s.y - t.y;
+  const ahead = (dx * c + dy * n) / 19, side = (dy * c - dx * n) / 14;
+  const [nx, ny] = Math.abs(ahead) > Math.abs(side) ? [c * Math.sign(ahead), n * Math.sign(ahead)] : [-n * Math.sign(side), c * Math.sign(side)];
+  const into = -(s.vx * nx + s.vy * ny);
+  if (into > GLANCE * SHELL.speed) return false;
+  if (into > 0) { s.vx += 2 * into * nx; s.vy += 2 * into * ny; }
+  s.glanced = t.id;
+  s.bounced = true;
+  s.bounces = 0;
+  if (s.owner !== t.id) game.tanks[s.owner].deflected = 1; // message à l'écran
+  burst(s.x, s.y, ["#fff3c4", "#e0a526"], 6, 110);
+  sound("bounce");
+  return true;
+}
+
 // Recul : le tir repousse le char et secoue la caisse.
 function kickHeavy(t) {
   const gun = gunAngle(t);
+  if (!game.bots[t.id]) game.shake = Math.max(game.shake, 7);
   t.vx -= Math.cos(gun) * 22;
   t.vy -= Math.sin(gun) * 22;
   t.pitchV += Math.cos(t.turret) * 0.75;
@@ -2274,7 +2305,7 @@ const PRESETS = [
 const SHADOW_SIZE = [0, 1024, 2048, 4096];
 
 // quality : "auto", numéro dans PRESETS, ou "perso" (détails dans custom)
-const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false };
+const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false, volume: 100 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY))); } catch { /* illisible */ }
 const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
 
@@ -2367,6 +2398,7 @@ function showPrefs() {
   field("q-shadows").value = graphics.shadows;
   field("q-effects").value = graphics.effects;
   field("show-fps").checked = prefs.fps;
+  field("volume").value = prefs.volume;
   field("drive-mode").value = prefs.heavy ? "realiste" : "arcade";
   field("quality-now").textContent = prefs.quality === "auto"
     ? `Choisie pour cet appareil : ${PRESETS[auto.level].name}. Elle baisse toute seule si le jeu ralentit.`
@@ -2389,6 +2421,7 @@ if (prefsBox) {
     });
   }
   field("show-fps").addEventListener("change", e => { prefs.fps = e.target.checked; changed(); });
+  field("volume").addEventListener("input", e => { prefs.volume = Number(e.target.value); savePrefs(); });
   field("open-settings").addEventListener("click", () => { showPrefs(); prefsBox.showModal(); });
   field("close-settings").addEventListener("click", () => prefsBox.close());
 }
@@ -2562,6 +2595,15 @@ function drawGunCircle({ x, y }, t) {
     ctx.arc(x, y, 13, 0, Math.PI * 2);
     ctx.stroke();
   }
+  const left = clamp(t.cooldown / (t.rapid > 0 ? SHELL.rapidCooldown : SHELL.cooldown), 0, 1);
+  if (left > 0) { // rechargement : l'anneau se remplit
+    ctx.strokeStyle = "#fffbe9";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 19, -Math.PI / 2, -Math.PI / 2 + (1 - left) * Math.PI * 2);
+    ctx.stroke();
+  }
+  if (t.deflected > 0) drawText("Ricochet", x, y + 40, 16, "#ffcf7a", "center");
 }
 
 function drawHurt(v, strength) {
@@ -2760,14 +2802,15 @@ const SOUNDS = { // type d'onde, fréquence de départ, d'arrivée, durée, volu
 };
 function sound(name) {
   if (muted || !audio) return;
+  if (window.playRealSound) { window.playRealSound(name); return; } // version réaliste
   const [type, from, to, time, volume] = SOUNDS[name];
   const now = audio.currentTime;
   const osc = audio.createOscillator(), gain = audio.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(from, now);
   osc.frequency.exponentialRampToValueAtTime(to, now + time);
-  gain.gain.setValueAtTime(volume, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + time);
+  gain.gain.setValueAtTime(Math.max(0.0001, volume * prefs.volume / 100), now);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + time);
   osc.connect(gain).connect(audio.destination);
   osc.start(now);
   osc.stop(now + time);
@@ -2851,6 +2894,7 @@ function showOverlay({ title, message, button, winner }) {
 
 function runAction() {
   if (!audio) audio = new AudioContext();
+  if (audio.state === "suspended") audio.resume();
   $("overlay").hidden = true;
   document.activeElement.blur();
   if (isTouch()) enterFullscreen();

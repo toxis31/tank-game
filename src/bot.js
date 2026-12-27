@@ -310,7 +310,7 @@ function stepGhostShell(s) {
     if (tile === ".") continue;
     if (tile === "b") return "brick";
     s[pos] = before;
-    if (s.bounces-- <= 0) return "gone";
+    if (s.bounces-- <= 0 || Math.abs(s[vel]) > SHELL.graze * SHELL.speed) return "gone";
     s.bounced = true;
     s[vel] *= -1;
   }
@@ -323,6 +323,7 @@ function traceShot(me, angle, foe) {
   const grid = game.grid, near = TANK.radius ** 2, self = (TANK.radius + SHELL.radius) ** 2;
   let x = me.x, y = me.y, bounces = SHELL.bounces, bounced = false;
   let dx = Math.cos(angle) * SHELL.speed * LOOK_STEP, dy = Math.sin(angle) * SHELL.speed * LOOK_STEP;
+  const graze = SHELL.graze * SHELL.speed * LOOK_STEP; // au-delà, l'obus éclate au lieu de ricocher
   let col = Math.floor(x / CELL), row = Math.floor(y / CELL); // case actuelle, toujours libre
   for (;;) {
     x += dx;
@@ -333,7 +334,7 @@ function traceShot(me, angle, foe) {
       else if (tile === "b") return "brick";
       else {
         x -= dx;
-        if (bounces-- <= 0) return "gone";
+        if (bounces-- <= 0 || Math.abs(dx) > graze) return "gone";
         bounced = true;
         dx = -dx;
       }
@@ -346,7 +347,7 @@ function traceShot(me, angle, foe) {
       else if (tile === "b") return "brick";
       else {
         y -= dy;
-        if (bounces-- <= 0) return "gone";
+        if (bounces-- <= 0 || Math.abs(dy) > graze) return "gone";
         bounced = true;
         dy = -dy;
       }

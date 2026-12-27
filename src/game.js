@@ -89,14 +89,15 @@ const SOUNDS = { // type d'onde, fréquence de départ, d'arrivée, durée, volu
 };
 function sound(name) {
   if (muted || !audio) return;
+  if (window.playRealSound) { window.playRealSound(name); return; } // version réaliste
   const [type, from, to, time, volume] = SOUNDS[name];
   const now = audio.currentTime;
   const osc = audio.createOscillator(), gain = audio.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(from, now);
   osc.frequency.exponentialRampToValueAtTime(to, now + time);
-  gain.gain.setValueAtTime(volume, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + time);
+  gain.gain.setValueAtTime(Math.max(0.0001, volume * prefs.volume / 100), now);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + time);
   osc.connect(gain).connect(audio.destination);
   osc.start(now);
   osc.stop(now + time);
@@ -180,6 +181,7 @@ function showOverlay({ title, message, button, winner }) {
 
 function runAction() {
   if (!audio) audio = new AudioContext();
+  if (audio.state === "suspended") audio.resume();
   $("overlay").hidden = true;
   document.activeElement.blur();
   if (isTouch()) enterFullscreen();

@@ -16,7 +16,7 @@ const PRESETS = [
 const SHADOW_SIZE = [0, 1024, 2048, 4096];
 
 // quality : "auto", numéro dans PRESETS, ou "perso" (détails dans custom)
-const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false };
+const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false, volume: 100 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY))); } catch { /* illisible */ }
 const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
 
@@ -109,6 +109,7 @@ function showPrefs() {
   field("q-shadows").value = graphics.shadows;
   field("q-effects").value = graphics.effects;
   field("show-fps").checked = prefs.fps;
+  field("volume").value = prefs.volume;
   field("drive-mode").value = prefs.heavy ? "realiste" : "arcade";
   field("quality-now").textContent = prefs.quality === "auto"
     ? `Choisie pour cet appareil : ${PRESETS[auto.level].name}. Elle baisse toute seule si le jeu ralentit.`
@@ -131,6 +132,7 @@ if (prefsBox) {
     });
   }
   field("show-fps").addEventListener("change", e => { prefs.fps = e.target.checked; changed(); });
+  field("volume").addEventListener("input", e => { prefs.volume = Number(e.target.value); savePrefs(); });
   field("open-settings").addEventListener("click", () => { showPrefs(); prefsBox.showModal(); });
   field("close-settings").addEventListener("click", () => prefsBox.close());
 }

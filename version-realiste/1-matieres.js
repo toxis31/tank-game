@@ -1,4 +1,4 @@
-// Version réaliste, affichage 3D. Les fichiers 1 à 5 de ce dossier sont assemblés dans
+// Version réaliste, affichage 3D. Les fichiers 1 à 6 de ce dossier sont assemblés dans
 // l'ordre par construire.py en un seul module. Comme l'original (src/view3d.js), il ne
 // fait que lire l'état de `game` : règles, bots et IA viennent de src, inchangés.
 import * as THREE from "./vendor/three.module.min.js";

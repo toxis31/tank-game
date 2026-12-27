@@ -158,6 +158,15 @@ function drawGunCircle({ x, y }, t) {
     ctx.arc(x, y, 13, 0, Math.PI * 2);
     ctx.stroke();
   }
+  const left = clamp(t.cooldown / (t.rapid > 0 ? SHELL.rapidCooldown : SHELL.cooldown), 0, 1);
+  if (left > 0) { // rechargement : l'anneau se remplit
+    ctx.strokeStyle = "#fffbe9";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 19, -Math.PI / 2, -Math.PI / 2 + (1 - left) * Math.PI * 2);
+    ctx.stroke();
+  }
+  if (t.deflected > 0) drawText("Ricochet", x, y + 40, 16, "#ffcf7a", "center");
 }
 
 function drawHurt(v, strength) {

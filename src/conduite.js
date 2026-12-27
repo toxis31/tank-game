@@ -13,6 +13,11 @@ const HEAVY = {
   spring: 90, damping: 8,    // suspension
 };
 
+// Obus réalistes : rapides, longs à recharger, et qui ne ricochent qu'en frôlant l'acier.
+const ARCADE_SHELL = { ...SHELL };
+const HEAVY_SHELL = { speed: 820, cooldown: 1.7, rapidCooldown: 0.75, graze: 0.45 };
+const GLANCE = 0.4; // blindage : dévie un obus arrivant à plus de 66° de la perpendiculaire
+
 const approach = (value, goal, step) => value + clamp(goal - value, -step, step);
 
 function startHeavy(t) {
@@ -21,6 +26,7 @@ function startHeavy(t) {
 
 function setHeavy(on) {
   game.heavy = on;
+  Object.assign(SHELL, on ? HEAVY_SHELL : ARCADE_SHELL);
   if (!on) for (const t of game.tanks) delete t.look;
 }
 
@@ -42,6 +48,7 @@ function setGlancing(on) {
 function driveHeavy(t, input, dt) {
   if (t.look === undefined) startHeavy(t);
   const bot = !!game.bots[t.id];
+  t.deflected = Math.max(0, (t.deflected || 0) - dt);
 
   // Châssis. Les bots visent avec lui : leur rotation démarre plus vite.
   t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? 40 : HEAVY.spin) * dt);
@@ -83,9 +90,29 @@ function driveHeavy(t, input, dt) {
   t.roll = clamp(t.roll + t.rollV * dt, -0.1, 0.1);
 }
 
+// L'obus glisse-t-il sur le blindage ? On cherche la plaque touchée (avant, arrière ou flanc)
+// et l'angle d'arrivée. Un coup trop rasant est dévié sans dégât.
+function glanceOff(t, s) {
+  if (t.shield || t.safe > 0) return false;
+  const c = Math.cos(t.angle), n = Math.sin(t.angle), dx = s.x - t.x, dy = s.y - t.y;
+  const ahead = (dx * c + dy * n) / 19, side = (dy * c - dx * n) / 14;
+  const [nx, ny] = Math.abs(ahead) > Math.abs(side) ? [c * Math.sign(ahead), n * Math.sign(ahead)] : [-n * Math.sign(side), c * Math.sign(side)];
+  const into = -(s.vx * nx + s.vy * ny);
+  if (into > GLANCE * SHELL.speed) return false;
+  if (into > 0) { s.vx += 2 * into * nx; s.vy += 2 * into * ny; }
+  s.glanced = t.id;
+  s.bounced = true;
+  s.bounces = 0;
+  if (s.owner !== t.id) game.tanks[s.owner].deflected = 1; // message à l'écran
+  burst(s.x, s.y, ["#fff3c4", "#e0a526"], 6, 110);
+  sound("bounce");
+  return true;
+}
+
 // Recul : le tir repousse le char et secoue la caisse.
 function kickHeavy(t) {
   const gun = gunAngle(t);
+  if (!game.bots[t.id]) game.shake = Math.max(game.shake, 7);
   t.vx -= Math.cos(gun) * 22;
   t.vy -= Math.sin(gun) * 22;
   t.pitchV += Math.cos(t.turret) * 0.75;
