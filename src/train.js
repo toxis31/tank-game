@@ -22,6 +22,55 @@ const DEFAULTS = {
   rewards: { hit: 1, hurt: 0.5, win: 1, aim: 1, approach: 1, waste: 0, bonus: 0.3 },
   network: { layers: 2, filters: 8, kernel: 3, neurons: 64 },
 };
+
+// ---------- Styles de jeu ----------
+// Les chiffres sont des mesures (tests/styles.py) : moyenne de 3 IA par style, 300 000 décisions
+// d'imitation puis 600 000 seule contre le bot difficile, 200 manches d'examen par adversaire.
+const CALM = { method: "recompenses", opponent: "difficile", rate: 0.0003, gamma: 0.97, curiosity: 0.005 };
+const STYLES = {
+  prof: { label: "1. Imiter le prof", set: { ...CALM, method: "imitation", opponent: "progressif", rate: 0.001 },
+    about: "À faire en premier, pendant environ 8 h de « temps de jeu vécu » (une à deux minutes réelles). Elle apprend à viser, à esquiver et à tirer devant une cible qui bouge." },
+  equilibre: { label: "Équilibré", set: CALM,
+    about: "Avance beaucoup et tire souvent. 57 % de victoires contre le bot difficile." },
+  agressif: { label: "Agressif", set: CALM, rewards: { hit: 2, hurt: 0.1, approach: 2.5 },
+    about: "Cherche l'échange de tirs sans craindre les coups : manches les plus courtes, mais 43 % de victoires seulement." },
+  defensif: { label: "Défensif", set: CALM, rewards: { hurt: 1.5 },
+    about: "Recule et esquive quand il le faut. Le plus fort de tous : 83 % de victoires contre le bot difficile." },
+  predictif: { label: "Prédictif", set: CALM, rewards: { waste: 2 },
+    about: "Tire deux fois moins, mais vise là où la cible va être : un tir sur deux touche. 52 % de victoires." },
+};
+const styleRewards = style => ({ ...DEFAULTS.rewards, ...style.rewards });
+const currentStyle = () => Object.keys(STYLES).find(key => {
+  const style = STYLES[key], rewards = styleRewards(style);
+  return Object.keys(style.set).every(k => settings[k] === style.set[k]) &&
+    (key === "prof" || Object.keys(rewards).every(k => settings.rewards[k] === rewards[k]));
+});
+
+function buildStyles() {
+  const box = document.createElement("section");
+  box.id = "section-style";
+  box.innerHTML = `<h2>Style de jeu</h2><p class="about">Un clic règle les curseurs à votre place.</p>
+    <div class="styles">${Object.entries(STYLES).map(([key, s]) =>
+      `<button type="button" data-style="${key}">${key === "prof" ? s.label : `2. ${s.label}`}</button>`).join("")}</div><small id="style-about"></small>`;
+  box.addEventListener("click", e => { if (e.target.dataset.style) applyStyle(e.target.dataset.style); });
+  $("settings").append(box);
+}
+
+function applyStyle(key) {
+  const style = STYLES[key];
+  Object.assign(settings, style.set, { rewards: styleRewards(style) });
+  $("settings").textContent = "";
+  buildSettings(); // remet tous les curseurs à leur nouvelle place
+  settingsChanged();
+  document.querySelector(`[data-style=${key}]`).focus();
+}
+
+function refreshStyles() {
+  const now = currentStyle();
+  document.querySelectorAll("[data-style]").forEach(b => b.setAttribute("aria-pressed", b.dataset.style === now));
+  $("style-about").textContent = (now ? STYLES[now].about : "Réglages personnalisés.").replace(/ ([:;?!%»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
+}
+
 const percent = v => `${Math.round(v * 100)} %`;
 const plain = v => String(v).replace(".", ",");
 
@@ -39,25 +88,30 @@ const SECTIONS = [
       help: "Une manche sur deux commence n'importe où : elle rencontre plus vite des situations variées." },
   ] },
   { title: "Récompenses", id: "rewards", about: "Ce que vous lui apprenez à aimer ou à éviter. Utilisé quand elle apprend seule.", items: [
-    { path: "rewards.hit", label: "Toucher l'adversaire", min: 0, max: 3, step: 0.1 },
-    { path: "rewards.hurt", label: "Éviter d'être touchée", min: 0, max: 3, step: 0.1 },
-    { path: "rewards.win", label: "Gagner la manche", min: 0, max: 5, step: 0.1 },
-    { path: "rewards.aim", label: "Viser juste", min: 0, max: 3, step: 0.1, help: "Un coup de pouce au début, à baisser ensuite." },
-    { path: "rewards.approach", label: "S'approcher", min: 0, max: 3, step: 0.1 },
-    { path: "rewards.waste", label: "Économiser ses obus", min: 0, max: 2, step: 0.1, help: "Trop haut trop tôt, elle n'ose plus tirer." },
-    { path: "rewards.bonus", label: "Ramasser les bonus", min: 0, max: 2, step: 0.1 },
+    { path: "rewards.hit", label: "Toucher l'adversaire", min: 0, max: 3, step: 0.1,
+      help: "Plus haut : plus offensive. Elle accepte de prendre des coups pour en donner." },
+    { path: "rewards.hurt", label: "Éviter d'être touchée", min: 0, max: 3, step: 0.1,
+      help: "Le réglage défensif. Idéal entre 1 et 1,5. Vers 2,5 et plus, elle fuit et ne gagne presque plus." },
+    { path: "rewards.win", label: "Gagner la manche", min: 0, max: 5, step: 0.1,
+      help: "Le but final. Il n'arrive qu'en fin de manche : seul, il ne suffit pas à la guider." },
+    { path: "rewards.aim", label: "Viser juste", min: 0, max: 3, step: 0.1, help: "Pousse à s'orienter vers l'endroit où sera la cible. Laissez à 1 : à 3, elle vise pour viser et gagne moins." },
+    { path: "rewards.approach", label: "S'approcher", min: 0, max: 3, step: 0.1,
+      help: "La pousse à chercher l'adversaire. À 0, elle recule souvent et gagne deux fois moins." },
+    { path: "rewards.waste", label: "Économiser ses obus", min: 0, max: 2, step: 0.1, help: "Le réglage prédictif. Plus haut : moins de tirs, mais mieux préparés, devant la cible. À monter après l'imitation." },
+    { path: "rewards.bonus", label: "Ramasser les bonus", min: 0, max: 2, step: 0.1,
+      help: "Peu d'effet : la plupart des manches finissent avant l'arrivée du premier bonus." },
   ] },
   { title: "Apprentissage", items: [
     { path: "rate", label: "Vitesse d'apprentissage", min: 0.00003, max: 0.01, scale: "log",
-      help: "Trop haute, elle oublie ce qu'elle sait. Trop basse, elle stagne." },
+      help: "Trop haute, elle oublie ce qu'elle sait. Trop basse, elle stagne. 0,001 pour débuter, 0,0003 ensuite." },
     { path: "batch", label: "Taille du batch", values: [16, 32, 64, 128, 256, 512],
       help: "Nombre d'exemples par correction. Grand : stable. Petit : rapide mais agité." },
     { path: "passes", label: "Relectures", min: 1, max: 8, step: 1,
       help: "Combien de fois elle réétudie chaque expérience." },
     { path: "gamma", label: "Vision du futur", min: 0.9, max: 0.995, step: 0.005,
-      format: v => `${plain((0.1 / (1 - v)).toFixed(1))} s`, help: "Durée sur laquelle elle anticipe les récompenses (gamma)." },
+      format: v => `${plain((0.1 / (1 - v)).toFixed(1))} s`, help: "Durée sur laquelle elle anticipe les récompenses (gamma). De 1 à 10 s, les résultats changent peu." },
     { path: "curiosity", label: "Curiosité", min: 0, max: 0.08, step: 0.005,
-      help: "Pousse à essayer autre chose. À baisser quand elle joue bien." },
+      help: "Pousse à essayer autre chose. Vers 0, elle est plus précise. À 0,08, elle joue presque au hasard." },
   ] },
   { title: "Simulation", items: [
     { path: "arenas", label: "Arènes en parallèle", values: [4, 9, 16, 25, 36] },
@@ -104,6 +158,7 @@ function loadSaved() {
 }
 
 function buildSettings() {
+  buildStyles();
   for (const section of SECTIONS) {
     const box = document.createElement("section");
     if (section.id) box.id = `section-${section.id}`;
@@ -198,6 +253,7 @@ function settingsChanged() {
 }
 
 function refreshSettings() {
+  refreshStyles();
   $("section-rewards").classList.toggle("off", settings.method === "imitation");
   const changed = Object.keys(settings.network).some(k => settings.network[k] !== netInfo.config[k]);
   $("rebuild").textContent = changed ? "Appliquer et repartir de zéro" : "Repartir de zéro";
@@ -609,8 +665,8 @@ function say(text, duration = 0) {
 function advice(s) {
   const steady = s.measured >= 60, imitating = s.method === "imitation";
   if (!steady) return imitating ? "Elle observe le professeur et copie ses gestes." : "Elle essaie des actions au hasard et retient ce qui rapporte.";
-  if (imitating && s.updates > 120) return "Conseil : elle connaît les gestes de base. Passez à « Apprendre seule » pour qu'elle trouve ses propres tactiques.";
-  if (!imitating && s.entropy < 0.3 && s.winRate < 0.4) return "Conseil : elle répète toujours la même chose. Augmentez la curiosité.";
+  if (imitating && s.decisions > 300000) return "Conseil : elle connaît les gestes de base. Choisissez maintenant un style de jeu : elle apprendra seule.";
+  if (!imitating && s.entropy < 0.3 && s.winRate < 0.4) return "Conseil : elle répète toujours la même chose. Augmentez un peu la curiosité.";
   if (!imitating && s.winRate < 0.08 && s.decisions > 40000) return "Conseil : elle est bloquée. Laissez-la imiter le prof une minute, ou choisissez un adversaire plus simple.";
   if (settings.opponent !== "progressif" && settings.opponent !== "expert" && settings.opponent !== "copie" && s.winRate > 0.8) {
     return "Conseil : cet adversaire est devenu trop facile. Passez au niveau suivant.";
@@ -620,10 +676,12 @@ function advice(s) {
 }
 
 // ---------- Démarrage ----------
+$("open-guide").addEventListener("click", () => $("guide").showModal());
+$("guide").addEventListener("click", e => { if (e.target === $("guide")) $("guide").close(); }); // clic à côté
 $("run").addEventListener("click", () => setRunning(!running));
 $("play").addEventListener("click", challenge);
 $("back").addEventListener("click", () => follow(false));
-addEventListener("keydown", e => { if (e.key === "Escape") follow(false); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("guide").open) follow(false); });
 
 let previous = performance.now(), chartsDue = 0;
 function frame(now) {

@@ -20,6 +20,7 @@
     <div class="actions">
       <button id="run" type="button">Entraîner</button>
       <button id="play" type="button" class="secondary" disabled>L'affronter en 3D</button>
+      <button id="open-guide" type="button" class="secondary">Guide</button>
       <a href="cours.html">Cours</a>
       <a href="index.html">Retour au jeu</a>
     </div>
@@ -53,6 +54,36 @@
   </main>
 
   <aside class="settings" id="settings" aria-label="Réglages"></aside>
+
+  <dialog class="guide" id="guide" aria-labelledby="guide-title">
+    <form method="dialog"><button aria-label="Fermer le guide">Fermer</button></form>
+    <h2 id="guide-title">Comment avoir une bonne IA</h2>
+    <ol>
+      <li><b>Faites-la imiter le prof.</b> Cliquez sur «&nbsp;1. Imiter le prof&nbsp;», puis sur «&nbsp;Entraîner&nbsp;». Attendez environ 8&nbsp;h de «&nbsp;temps de jeu vécu&nbsp;», soit une à deux minutes réelles. Elle apprend les bases&nbsp;: viser, esquiver, tirer devant une cible qui bouge.</li>
+      <li><b>Choisissez un style.</b> Elle apprend alors seule, avec les récompenses de ce style. Laissez-la au moins 17&nbsp;h de jeu de plus, soit deux à quatre minutes.</li>
+      <li><b>Affrontez-la en 3D</b>, puis ajustez <b>un seul curseur à la fois</b>. Regardez la courbe des victoires avant de toucher à un autre.</li>
+    </ol>
+    <h3>Ce que donne chaque style</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Style</th><th>Réglage clé</th><th>Façon de jouer</th><th>Tirs réussis</th><th>Tirs prédictifs</th><th>Victoires, bot difficile</th><th>Victoires, bot expert</th></tr></thead>
+      <tbody>
+        <tr><th>Équilibré</th><td>Récompenses de départ</td><td>Avance beaucoup, tire souvent</td><td>25&nbsp;%</td><td>47&nbsp;%</td><td>57&nbsp;%</td><td>28&nbsp;%</td></tr>
+        <tr><th>Agressif</th><td>Toucher 2, éviter 0,1, s'approcher 2,5</td><td>Échange les coups, manches courtes</td><td>22&nbsp;%</td><td>54&nbsp;%</td><td>43&nbsp;%</td><td>19&nbsp;%</td></tr>
+        <tr><th>Défensif</th><td>Éviter d'être touchée 1,5</td><td>Recule un tiers du temps, prend peu de coups</td><td>22&nbsp;%</td><td>48&nbsp;%</td><td>83&nbsp;%</td><td>34&nbsp;%</td></tr>
+        <tr><th>Prédictif</th><td>Économiser ses obus 2</td><td>Tire deux fois moins, prépare chaque tir</td><td>50&nbsp;%</td><td>76&nbsp;%</td><td>52&nbsp;%</td><td>27&nbsp;%</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">«&nbsp;Tirs prédictifs&nbsp;»&nbsp;: quand la cible se déplace de côté, part des tirs visés devant elle. Tirs mesurés contre le bot difficile. Moyennes de 3 IA par style, 200 manches chacune. D'une IA à l'autre, le résultat varie souvent de 10 points&nbsp;: un petit écart ne prouve rien.</p>
+    <h3>Si elle joue mal</h3>
+    <dl>
+      <dt>Elle fuit et ne gagne jamais</dt><dd>«&nbsp;Éviter d'être touchée&nbsp;» est trop haut. À 3, nos IA gagnaient 1&nbsp;% des manches. Redescendez vers 1.</dd>
+      <dt>Elle bouge et tire au hasard</dt><dd>Baissez la curiosité vers 0. À 0,08, elle gagnait 11&nbsp;% des manches au lieu de 48&nbsp;%.</dd>
+      <dt>Elle tire sans arrêt et rate</dt><dd>Montez «&nbsp;Économiser ses obus&nbsp;» vers 1&nbsp;: les tirs réussis passent de 25 à 41&nbsp;%, sans perdre en victoires.</dd>
+      <dt>Elle reste loin ou tourne en rond</dt><dd>Remettez «&nbsp;S'approcher&nbsp;» à 1.</dd>
+      <dt>Elle progressait, puis elle régresse</dt><dd>Baissez la vitesse d'apprentissage vers 0,0003.</dd>
+      <dt>Elle stagne dès le début</dt><dd>Revenez une minute à «&nbsp;Imiter le prof&nbsp;».</dd>
+    </dl>
+  </dialog>
 
   <div class="tooltip" id="tooltip" hidden></div>
 
