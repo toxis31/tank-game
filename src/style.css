@@ -125,7 +125,10 @@ kbd {
 #reglages h3 { margin-top: 16px; font-size: 18px; }
 #reglages label { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; font-size: 15px; }
 #reglages p { font-size: 14px; color: #55564a; }
-#reglages select { padding: 7px 10px; border: 1px solid #8d8a75; border-radius: 6px; background: #fffbee; color: var(--ink); font: inherit; }
+.field-choice { display: inline-block; margin-top: 14px; font-size: 15px; font-weight: 600; }
+.field-choice[hidden] { display: none; }
+.field-choice select { margin-left: 8px; }
+.field-choice select, #reglages select { padding: 7px 10px; border: 1px solid #8d8a75; border-radius: 6px; background: #fffbee; color: var(--ink); font: inherit; }
 #reglages input { accent-color: var(--ink); }
 #reglages input[type="range"] { width: 170px; }
 #reglages input[type="checkbox"] { width: 20px; height: 20px; margin: 0; }

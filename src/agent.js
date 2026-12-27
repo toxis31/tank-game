@@ -92,7 +92,7 @@ function observe(me, foe, memo, map, mapAt, out, at) {
 
   out.set([
     // où est l'adversaire, à plusieurs échelles pour viser finement
-    gap / 600, Math.cos(off), Math.sin(off), unit(off * 30), unit(off * 8), unit(off * 2),
+    Math.min(1.9, gap / 600), Math.cos(off), Math.sin(off), unit(off * 30), unit(off * 8), unit(off * 2),
     clear ? 1 : 0, shot === "foe" ? 1 : 0, shot === "self" ? 1 : 0,
     unit(foeAhead / TANK.forward), unit(foeSide / TANK.forward), Math.cos(foeAim), Math.sin(foeAim),
     // état des deux tanks

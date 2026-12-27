@@ -303,11 +303,12 @@ class Bot {
 // ---------- Prévisions (mêmes règles de rebond que updateShell) ----------
 // Avance un obus fictif ; renvoie "fly", "brick" ou "gone".
 function stepGhostShell(s) {
+  if (s.z !== undefined && (fallShell(s, LOOK_STEP) !== "fly" || s.out)) return "gone";
   for (const [pos, vel] of [["x", "vx"], ["y", "vy"]]) {
     const before = s[pos];
     s[pos] += s[vel] * LOOK_STEP;
     const tile = tileAt(s.x, s.y);
-    if (tile === ".") continue;
+    if (tile === "." || s.z > wallTop(s.x, s.y)) continue;
     if (tile === "b") return "brick";
     s[pos] = before;
     if (s.bounces-- <= 0 || Math.abs(s[vel]) > SHELL.graze * SHELL.speed) return "gone";
@@ -320,6 +321,7 @@ function stepGhostShell(s) {
 // Que toucherait un tir partant de `me` ? "foe", "self", "brick" ou "gone".
 // Même calcul que stepGhostShell, déplié : c'est la fonction la plus appelée du jeu.
 function traceShot(me, angle, foe) {
+  if (game.heavy) return traceArc(me, angle, foe); // voir conduite.js
   const grid = game.grid, near = TANK.radius ** 2, self = (TANK.radius + SHELL.radius) ** 2;
   let x = me.x, y = me.y, bounces = SHELL.bounces, bounced = false;
   let dx = Math.cos(angle) * SHELL.speed * LOOK_STEP, dy = Math.sin(angle) * SHELL.speed * LOOK_STEP;
@@ -366,7 +368,7 @@ function sureShot(me, angle, foe) {
 function forecastShell(shell, botId) {
   const s = { ...shell }, path = [];
   while (path.length < DODGE_STEPS && stepGhostShell(s) === "fly") {
-    path.push({ x: s.x, y: s.y, harmful: s.owner !== botId || s.bounced });
+    path.push({ x: s.x, y: s.y, harmful: (s.owner !== botId || s.bounced) && !(s.z > TANK_TOP) });
   }
   return path;
 }
@@ -383,10 +385,15 @@ function findPath(from, to) {
   return path;
 }
 
-const pathCost = new Int32Array(COLS * ROWS), pathPrev = new Int32Array(COLS * ROWS), pathOpen = [];
+let pathCost = new Int32Array(0), pathPrev = new Int32Array(0);
+const pathOpen = [];
 const FAR = 1e9;
 function searchPath(start, goal) {
   const grid = game.grid;
+  if (pathCost.length !== COLS * ROWS) {
+    pathCost = new Int32Array(COLS * ROWS);
+    pathPrev = new Int32Array(COLS * ROWS);
+  }
   pathCost.fill(FAR);
   pathPrev.fill(-1);
   pathOpen.length = 0;

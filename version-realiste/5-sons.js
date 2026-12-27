@@ -121,6 +121,11 @@ const RECIPES = {
     rubble(ctx, out, at + 0.5, 26, 2, 0.35, 500, 3800);
     for (let i = 0; i < 5; i++) clang(ctx, out, at + 0.7 + Math.random() * 1.6, 300 + Math.random() * 900, 0.16, 0.3);
   },
+  ground(ctx, out, at) { // obus qui éclate dans la terre : sourd, puis pluie de cailloux
+    hiss(ctx, out, at, { from: vary(1500), to: 90, time: 0.45, gain: 1.3 });
+    ring(ctx, out, at, { from: vary(95), to: 28, time: 0.4, gain: 1.4 });
+    rubble(ctx, out, at + 0.25, 16, 0.9, 0.14, 700, 2600);
+  },
   flyby(ctx, out, at) { // un obus passe tout près
     hiss(ctx, out, at, { type: "highpass", from: 3000, attack: 0.001, time: 0.03, gain: 0.9 });
     hiss(ctx, out, at, { type: "bandpass", from: 3400, to: 500, q: 2.2, attack: 0.03, time: 0.32, gain: 0.9 });

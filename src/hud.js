@@ -30,6 +30,32 @@ function cameraAnchor(t) {
   return a;
 }
 
+// Point que l'on vise : en ligne droite (le regard) ou en suivant la chute de l'obus.
+function aimPoint(t, gaze, lift, falls) {
+  const foe = game.tanks[1 - t.id], c = Math.cos(gaze), s = Math.sin(gaze), rise = Math.tan(lift);
+  const sag = falls ? GRAVITY / (2 * (SHELL.speed * Math.cos(lift)) ** 2) : 0;
+  for (let d = 20, left = false; ; d += 6) {
+    const x = t.x + c * d, y = t.y + s * d, z = GUN_HEIGHT + d * rise - sag * d * d, out = outside(x, y);
+    const wall = !(left && out) && z < wallTop(x, y), hit = foe.hp > 0 && z < TANK_TOP && span(foe.x - x, foe.y - y) < TANK.radius;
+    if (wall || hit || z <= 0 || d > 3000) return { x, y, z: Math.max(0, z), d };
+    left = out;
+  }
+}
+
+// Lève le canon du modèle 3D autour de son axe, à l'entrée de la tourelle.
+function poseBarrel(barrel, t) {
+  const a = t.lift || 0, c = Math.cos(a), s = Math.sin(a), back = 5 * t.recoil;
+  barrel.rotation.z = a;
+  barrel.position.set(8 - 8 * c + GUN_HEIGHT * s - back * c, GUN_HEIGHT - 8 * s - GUN_HEIGHT * c - back * s, 0);
+}
+
+// Zone couverte par les ombres : tout le terrain, ou les environs du tank s'il est trop grand.
+function shadowSpot(views) {
+  const whole = span(W, H) / 2 + 68, tank = views.length === 1 && views[0].tank;
+  if (whole <= 800 || !tank) return { x: W / 2, y: H / 2, r: whole };
+  return { x: Math.round(tank.x / CELL) * CELL, y: Math.round(tank.y / CELL) * CELL, r: 800 };
+}
+
 // Une vue plein écran contre le bot, deux vues superposées à deux joueurs.
 function layoutViews(w, h) {
   if (game.state === "menu") return [{ x: 0, y: 0, w, h, tank: null }];
@@ -149,8 +175,9 @@ function drawCrosshair(x, y, t) {
   }
 }
 
-function drawGunCircle({ x, y }, t) {
-  const aligned = Math.abs(angleDiff(gunAngle(t), t.look)) < 0.02;
+// Cercle : là où l'obus va vraiment tomber, avec la distance.
+function drawGunCircle({ x, y, spot }, t) {
+  const aligned = Math.abs(angleDiff(gunAngle(t), t.look)) < 0.02 && Math.abs(t.lift - t.liftGoal) < 0.01;
   for (const [color, width] of [["rgb(35 38 31 / 0.75)", 5], [aligned ? "#8fe07a" : "#ffb347", 2]]) {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -166,6 +193,7 @@ function drawGunCircle({ x, y }, t) {
     ctx.arc(x, y, 19, -Math.PI / 2, -Math.PI / 2 + (1 - left) * Math.PI * 2);
     ctx.stroke();
   }
+  if (spot) drawText(`${Math.round(spot.d * METERS)} m`, x + 27, y + 1, 14, "#f1ead6", "left");
   if (t.deflected > 0) drawText("Ricochet", x, y + 40, 16, "#ffcf7a", "center");
 }
 
@@ -218,28 +246,37 @@ function drawRadar(v) {
     ctx.fillStyle = tile === "#" ? "#4b5257" : "#b0613f";
     ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
   }));
-  for (const b of game.bonuses) dot(b.x, b.y, 16, BONUS_COLORS[b.kind]);
+  for (const b of game.bonuses) dot(b.x, b.y, 16 * W / 960, BONUS_COLORS[b.kind]);
 
   if (v.tank.hp > 0) { // champ de vision
     const a = viewAngle(v.tank);
     ctx.fillStyle = "rgb(255 251 233 / 0.4)";
     ctx.beginPath();
     ctx.moveTo(v.tank.x, v.tank.y);
-    ctx.arc(v.tank.x, v.tank.y, 170, a - Math.PI / 4, a + Math.PI / 4);
+    ctx.arc(v.tank.x, v.tank.y, 170 * W / 960, a - Math.PI / 4, a + Math.PI / 4);
     ctx.fill();
+  }
+  const big = W / 960; // les repères gardent leur taille à l'écran sur une grande carte
+  if (v.look && v.aim && v.aim.spot) { // point de chute
+    ctx.strokeStyle = "#23261f";
+    ctx.lineWidth = 4 * big;
+    ctx.beginPath();
+    ctx.arc(v.aim.spot.x, v.aim.spot.y, 13 * big, 0, Math.PI * 2);
+    ctx.stroke();
   }
   for (const t of game.tanks) {
     if (t.hp <= 0) continue;
     ctx.save();
     ctx.translate(t.x, t.y);
     ctx.rotate(t.angle);
+    ctx.scale(big, big);
     drawMiniTank(ctx, t, 1.35);
     ctx.rotate(t.turret);
     ctx.fillStyle = "#11130f";
     ctx.fillRect(0, -4, 38, 8);
     ctx.restore();
   }
-  for (const s of game.shells) dot(s.x, s.y, 9, "#23261f");
+  for (const s of game.shells) dot(s.x, s.y, 9 * big, "#23261f");
   ctx.restore();
 }
 

@@ -62,7 +62,8 @@ pad.addEventListener("pointermove", e => {
   if (finger.role === "stick") { moveStick(finger, e.clientX, e.clientY); return; }
   // Le doigt qui tire peut aussi viser en glissant.
   if (!game.paused && (game.state === "countdown" || game.state === "play")) {
-    aimBy(game.tanks[0], (e.clientX - finger.x) * TOUCH_SPEED * sensitivity);
+    const speed = TOUCH_SPEED * sensitivity;
+    aimBy(game.tanks[0], (e.clientX - finger.x) * speed, (finger.y - e.clientY) * speed);
   }
   finger.x = e.clientX;
   finger.y = e.clientY;

@@ -4,8 +4,6 @@
 import * as THREE from "./vendor/three.module.min.js";
 
 const EYE = 25;          // hauteur de l'œil : sous le haut des murs
-const GUN_HEIGHT = 19;
-const WALL_HEIGHT = { "#": 48, b: 40 };
 const SUN = new THREE.Vector3(-0.62, 0.5, -0.6).normalize();
 const HAZE = new THREE.Color(0.62, 0.5, 0.37);
 

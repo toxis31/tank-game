@@ -12,6 +12,8 @@ Rien à télécharger :
 
 La touche V (bouton « Vue » sur téléphone) passe de la tourelle à une vue de derrière le tank.
 
+Le terrain se choisit dans le menu : petites arènes, village, usine ou grande plaine. Avec les tirs réalistes, l'obus retombe avec la distance : on lève la visée jusqu'à ce que le cercle, qui montre le point de chute, soit sur la cible.
+
 Sur téléphone, les pages s'adaptent : manette tactile pour le jeu (contre un bot ou votre IA), onglets pour l'entraînement.
 
 ## Lancer sur son PC
@@ -35,6 +37,8 @@ index.html, .nojekyll                      entrée du site en ligne (GitHub Page
 construire.py                              assemble ces pages à partir de src
 src/                                       le code
   sim.js, bot.js                           règles du jeu, bots
+  cartes.js                                grands terrains, dessinés en texte : on peut en ajouter
+  conduite.js                              conduite et tirs réalistes, chute de l'obus
   nn.c                                     calculs du réseau de neurones, en C
   nn-wasm.js                               nn.c compilé en WebAssembly (fichier produit)
   noyau.js, layers.js, net.js              couches du réseau, qui appellent le C

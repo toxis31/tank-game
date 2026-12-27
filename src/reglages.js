@@ -16,9 +16,12 @@ const PRESETS = [
 const SHADOW_SIZE = [0, 1024, 2048, 4096];
 
 // quality : "auto", numéro dans PRESETS, ou "perso" (détails dans custom)
-const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false, volume: 100 };
+const prefs = { quality: "auto", custom: null, heavy: REALISTIC, fps: false, volume: 100, lift: "", field: REALISTIC ? "tous" : "classique" };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY))); } catch { /* illisible */ }
 const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+
+// Hausse du canon : au doigt, elle se règle toute seule tant qu'on n'a pas choisi.
+const liftIsAuto = () => prefs.lift ? prefs.lift === "auto" : isTouch();
 
 const graphics = { scale: 100, shadows: 2, effects: 2, version: 0 };
 const auto = { level: guessLevel(), factor: 1, time: 0, frames: 0, before: 0, useless: 0, settle: true, smooth: 0, climbs: 0 };
@@ -111,6 +114,7 @@ function showPrefs() {
   field("show-fps").checked = prefs.fps;
   field("volume").value = prefs.volume;
   field("drive-mode").value = prefs.heavy ? "realiste" : "arcade";
+  field("lift-mode").value = liftIsAuto() ? "auto" : "main";
   field("quality-now").textContent = prefs.quality === "auto"
     ? `Choisie pour cet appareil : ${PRESETS[auto.level].name}. Elle baisse toute seule si le jeu ralentit.`
     : "Si le jeu ralentit, baissez d'abord la finesse, puis les ombres.";
@@ -133,6 +137,7 @@ if (prefsBox) {
   }
   field("show-fps").addEventListener("change", e => { prefs.fps = e.target.checked; changed(); });
   field("volume").addEventListener("input", e => { prefs.volume = Number(e.target.value); savePrefs(); });
+  field("lift-mode").addEventListener("change", e => { prefs.lift = e.target.value; savePrefs(); });
   field("open-settings").addEventListener("click", () => { showPrefs(); prefsBox.showModal(); });
   field("close-settings").addEventListener("click", () => prefsBox.close());
 }
@@ -143,4 +148,3 @@ function changed() {
 }
 
 applyGraphics();
-showPrefs();

@@ -15,7 +15,7 @@ function placeCamera(tank, time) {
   wallCut.constant = 1e6; // tous les murs entiers
   if (!tank) { // menu : tour lent autour du terrain
     const a = calmMotion ? 0.9 : time * 0.05;
-    camera.position.set(W / 2 + Math.cos(a) * 560, 190, H / 2 + Math.sin(a) * 470);
+    camera.position.set(W / 2 + Math.cos(a) * W * 0.58, W * 0.2, H / 2 + Math.sin(a) * H * 0.75);
     camera.lookAt(W / 2, 10, H / 2);
     return;
   }
@@ -35,25 +35,24 @@ function placeCamera(tank, time) {
   if (chase) {
     cutWallsBehind(tank, gaze, 15);
     aimCamera(chase[0], chase[1] + (Math.random() - 0.5) * shake, chase[2], chase[3]);
+    camera.rotateX((tank.lookLift || 0) * 0.25); // lever la visée relève un peu l'image
     return;
   }
-  camera.position.set(tank.x, EYE + (Math.random() - 0.5) * shake, tank.y);
-  camera.rotation.set(0, -gaze - Math.PI / 2 + (Math.random() - 0.5) * shake * 0.01, 0);
+  // Le viseur monte avec le canon, qui cacherait sinon une cible lointaine.
+  const eyeHeight = EYE + 35 * Math.tan(Math.max(0, tank.lift || 0));
+  camera.position.set(tank.x, eyeHeight + (Math.random() - 0.5) * shake, tank.y);
+  camera.rotation.set(tank.lookLift || 0, -gaze - Math.PI / 2 + (Math.random() - 0.5) * shake * 0.01, 0, "YXZ");
 }
 
 // Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
 const target = new THREE.Vector3();
-function aimOnScreen(v, gaze) {
-  const t = v.tank, foe = game.tanks[1 - t.id], off = angleDiff(gaze, viewAngle(t));
+function aimOnScreen(v, gaze, lift = 0, falls = false) {
+  const t = v.tank, off = angleDiff(gaze, viewAngle(t));
   if (Math.abs(off) > 0.75) return { x: off > 0 ? v.w - 22 : 22, y: v.h / 2 }; // hors du champ : au bord
-  let reach = 20;
-  for (; reach < 1200; reach += 6) {
-    const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
-    if (tileAt(x, y) !== "." || foe.hp > 0 && Math.hypot(foe.x - x, foe.y - y) < TANK.radius) break;
-  }
+  const spot = aimPoint(t, gaze, lift, falls); // voir conduite.js
   camera.updateMatrixWorld();
-  target.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
-  return { x: (target.x + 1) / 2 * v.w, y: thirdPerson ? (1 - target.y) / 2 * v.h : v.h / 2 };
+  target.set(spot.x, spot.z, spot.y).project(camera);
+  return { spot, x: (target.x + 1) / 2 * v.w, y: thirdPerson || falls ? clamp((1 - target.y) / 2 * v.h, 12, v.h - 12) : v.h / 2 };
 }
 
 function setLens(aspect) {
@@ -136,6 +135,8 @@ function render(views, width, height) {
   previousTime = time;
   watchFrame();
   if (width !== shownWidth || height !== shownHeight || graphics.version !== shownVersion) resize(width, height);
+  if (fieldKey !== `${COLS}x${ROWS}`) buildField();
+  placeSun(views);
   if (game.tracksChanged) { tracksTexture.needsUpdate = true; game.tracksChanged = false; }
   sky.material.uniforms.drift.value = calmMotion ? 0 : time * 0.0009;
 
@@ -165,8 +166,8 @@ function render(views, width, height) {
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
     const alive = v.tank && v.tank.hp > 0, heavy = alive && v.tank.look !== undefined;
-    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank)) : null;
-    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank)) : null;
+    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank), v.tank.lift, heavy) : null;
+    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank), v.tank.lookLift) : null;
     showPuffs();
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
     const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;

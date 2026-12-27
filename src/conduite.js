@@ -18,24 +18,75 @@ const ARCADE_SHELL = { ...SHELL };
 const HEAVY_SHELL = { speed: 820, cooldown: 1.7, rapidCooldown: 0.75, graze: 0.45 };
 const GLANCE = 0.4; // blindage : dévie un obus arrivant à plus de 66° de la perpendiculaire
 
+// Trajectoire : l'obus part dans l'axe du canon et retombe. La « hausse » est l'angle du canon
+// vers le haut ; plus la cible est loin, plus il en faut.
+const GRAVITY = 300, MIN_LIFT = -0.1, MAX_LIFT = 0.35, LIFT_SPEED = 0.7;
+const AIM_HEIGHT = 9;  // on vise le milieu de la caisse
+const METERS = 0.2;    // mètres par unité, pour l'affichage
+
 const approach = (value, goal, step) => value + clamp(goal - value, -step, step);
 
 function startHeavy(t) {
-  Object.assign(t, { look: gunAngle(t), glance: 0, vx: 0, vy: 0, spin: 0, sway: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0 });
+  Object.assign(t, { look: gunAngle(t), glance: 0, lift: 0, liftGoal: 0, lookLift: 0, vx: 0, vy: 0, spin: 0, sway: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0 });
 }
 
 function setHeavy(on) {
   game.heavy = on;
   Object.assign(SHELL, on ? HEAVY_SHELL : ARCADE_SHELL);
-  if (!on) for (const t of game.tanks) delete t.look;
+  if (!on) for (const t of game.tanks) { delete t.look; t.lift = 0; }
 }
 
-// Le joueur tourne son regard (souris ou doigt).
-function aimBy(t, angle) {
+// ---------- Hauteur ----------
+// Hausse qui fait retomber l'obus à cette distance (la plus tendue des deux solutions).
+function liftAt(distance) {
+  const d = Math.max(1, distance), k = GRAVITY * d * d / (2 * SHELL.speed ** 2);
+  const root = d * d - 4 * k * (k + AIM_HEIGHT - GUN_HEIGHT);
+  return root < 0 ? MAX_LIFT : clamp(Math.atan((d - Math.sqrt(root)) / (2 * k)), MIN_LIFT, MAX_LIFT);
+}
+
+function liftShell(s, lift = 0) {
+  s.z = GUN_HEIGHT;
+  s.vz = Math.sin(lift) * SHELL.speed;
+  s.vx *= Math.cos(lift);
+  s.vy *= Math.cos(lift);
+}
+
+// Fait monter ou descendre l'obus : "fly", "ground" (au sol) ou "roof" (tombé sur un mur).
+function fallShell(s, dt) {
+  s.z += s.vz * dt - GRAVITY * dt * dt / 2;
+  s.vz -= GRAVITY * dt;
+  s.out = outside(s.x, s.y); // passé par-dessus l'enceinte : plus rien ne l'arrête
+  if (s.z <= 0) return "ground";
+  return !s.out && s.z < wallTop(s.x, s.y) ? "roof" : "fly";
+}
+
+// Équivalent de traceShot (bot.js) quand l'obus retombe.
+function traceArc(me, angle, foe) {
+  const s = { x: me.x, y: me.y, vx: Math.cos(angle) * SHELL.speed, vy: Math.sin(angle) * SHELL.speed, bounces: SHELL.bounces, bounced: false };
+  liftShell(s, liftAt(dist(me, foe)));
+  for (;;) { // la gravité finit toujours par l'arrêter
+    const end = stepGhostShell(s);
+    if (end !== "fly") return end;
+    if (s.z > TANK_TOP) continue;
+    if (dist(s, foe) < TANK.radius) return "foe";
+    if (s.bounced && dist(s, me) < TANK.radius + SHELL.radius) return "self";
+  }
+}
+
+// Hausse réglée toute seule : joueur 2, ou choix fait dans les réglages.
+const autoLift = t => t.id !== 0 || liftIsAuto();
+function easyLift(t) {
+  const foe = game.tanks[1 - t.id], onFoe = foe.hp > 0 && Math.abs(angleDiff(Math.atan2(foe.y - t.y, foe.x - t.x), t.look)) < 0.1;
+  return liftAt(onFoe ? dist(t, foe) : aimPoint(t, t.look, 0, false).d);
+}
+
+// Le joueur tourne son regard (souris ou doigt) ; `up` le lève.
+function aimBy(t, angle, up = 0) {
   if (!game.heavy) { t.turret += angle; return; }
   if (t.look === undefined) startHeavy(t);
-  if (glancing) t.glance += angle;
-  else t.look += angle;
+  if (glancing) { t.glance += angle; return; }
+  t.look += angle;
+  if (!autoLift(t)) t.lookLift = clamp(t.lookLift + up, MIN_LIFT, MAX_LIFT);
 }
 
 // Regarder autour de soi sans bouger la tourelle (touche C maintenue).
@@ -74,8 +125,13 @@ function driveHeavy(t, input, dt) {
   if (t.trail > 7) { t.trail = 0; stampTracks(t); }
 
   // Tourelle : elle rattrape le regard, en compensant la rotation du châssis.
-  if (bot) t.look = gunAngle(t);
-  else {
+  if (bot) { // sa hausse a la même imprécision que sa visée
+    t.look = gunAngle(t);
+    t.lift = clamp(liftAt(dist(t, game.tanks[1 - t.id])) + (game.bots[t.id].error || 0) * 0.25, MIN_LIFT, MAX_LIFT);
+  } else {
+    if (autoLift(t)) t.lookLift = 0;
+    t.liftGoal = autoLift(t) ? easyLift(t) : t.lookLift;
+    t.lift = approach(t.lift, t.liftGoal, LIFT_SPEED * dt);
     t.look += (input.aim || 0) * TANK.aimTurn * dt;
     const gap = angleDiff(t.look, gunAngle(t));
     t.sway = approach(t.sway, clamp(gap * 10 - t.spin, -HEAVY.turret, HEAVY.turret), HEAVY.turretSpin * dt);

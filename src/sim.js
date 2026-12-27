@@ -11,11 +11,16 @@ const TANK = { radius: 16, forward: 135, reverse: 90, turn: 2.7, aimTurn: 2 };
 // graze : part maximale de la vitesse dirigée vers l'acier pour ricocher (1 = toujours)
 const SHELL = { radius: 4, speed: 380, bounces: 1, maxAlive: 3, cooldown: 0.45, rapidCooldown: 0.16, graze: 1 };
 const ROUND_PAUSE = 2.2, HURT_TIME = 0.45;
-const BONUS = { every: 7, max: 2, radius: 13, rapidTime: 7 };
+const BONUS = { every: 7, max: 2, most: 4, radius: 13, rapidTime: 7 };
 
-const CELL = 48, COLS = 20, ROWS = 13;
-const W = COLS * CELL, H = ROWS * CELL;
+// Taille du terrain : 20 x 13 cases, sauf si loadMap() charge une carte plus grande.
+const CELL = 48;
+let COLS = 20, ROWS = 13, W = COLS * CELL, H = ROWS * CELL;
 const STEP = 1 / 120;
+
+// Hauteurs, pour les obus qui retombent (voir conduite.js) et pour la 3D
+const GUN_HEIGHT = 19, TANK_TOP = 26, BORDER_HEIGHT = 34;
+const WALL_HEIGHT = { "#": 48, b: 40, ".": 0 };
 
 // Moitié gauche de chaque carte ; la droite est la même, tournée de 180°,
 // donc les deux joueurs ont exactement le même terrain.
@@ -101,7 +106,18 @@ function newGame() {
 
 function buildGrid(half) {
   return half.map((row, y) =>
-    [...row, ...[...half[ROWS - 1 - y]].reverse()]);
+    [...row, ...[...half[half.length - 1 - y]].reverse()]);
+}
+
+// Charge la carte de la manche ; game.maps remplace la liste par défaut.
+function loadMap() {
+  const maps = game.maps || MAPS, half = maps[game.round % maps.length];
+  COLS = half[0].length * 2;
+  ROWS = half.length;
+  W = COLS * CELL;
+  H = ROWS * CELL;
+  BONUS.max = Math.min(BONUS.most, 1 + Math.ceil(COLS * ROWS / 300)); // 2 sur une petite carte
+  game.grid = buildGrid(half);
 }
 
 function makeTank(id) {
@@ -109,7 +125,7 @@ function makeTank(id) {
   return {
     id,
     x: (left ? 1.5 : COLS - 1.5) * CELL,
-    y: 6.5 * CELL,
+    y: ROWS / 2 * CELL,
     // Châssis tourné vers un passage plutôt que face au mur
     angle: -Math.PI / 3 + (left ? 0 : Math.PI),
     turret: 0,                 // tourelle, par rapport au châssis
@@ -120,7 +136,7 @@ function makeTank(id) {
 }
 
 function startRound() {
-  game.grid = buildGrid(MAPS[game.round % MAPS.length]);
+  loadMap();
   game.round++;
   game.tanks = [makeTank(0), makeTank(1)];
   game.bots.forEach(bot => bot && bot.reset());
@@ -140,6 +156,10 @@ function tileAt(x, y) {
   if (x < 0 || y < 0 || x >= W || y >= H) return "#"; // les bords sont en acier
   return game.grid[Math.floor(y / CELL)][Math.floor(x / CELL)];
 }
+
+const outside = (x, y) => x < 0 || y < 0 || x >= W || y >= H;
+// Hauteur du mur à cet endroit, 0 s'il n'y en a pas
+const wallTop = (x, y) => outside(x, y) ? BORDER_HEIGHT : WALL_HEIGHT[game.grid[Math.floor(y / CELL)][Math.floor(x / CELL)]];
 
 // Le carré qui entoure le tank touche-t-il un mur ? Il couvre 4 cases au plus.
 function nearWall(x, y) {
@@ -256,28 +276,36 @@ function fire(t) {
   t.cooldown = t.rapid > 0 ? SHELL.rapidCooldown : SHELL.cooldown;
   t.recoil = 1;
   // L'obus part du centre du tank : impossible de tirer à travers un mur collé au canon.
-  game.shells.push({
+  const shell = {
     owner: t.id, x: t.x, y: t.y,
     vx: Math.cos(gunAngle(t)) * SHELL.speed,
     vy: Math.sin(gunAngle(t)) * SHELL.speed,
     bounces: SHELL.bounces, bounced: false,
-  });
+  };
+  if (game.heavy) liftShell(shell, t.lift); // il monte puis retombe
+  game.shells.push(shell);
   t.shots++;
   sound("fire");
 }
 
 // Renvoie false quand l'obus doit disparaître.
 function updateShell(s, dt) {
+  if (s.z !== undefined) { // obus réaliste : il a une hauteur
+    const end = fallShell(s, dt);
+    if (end === "roof" && tileAt(s.x, s.y) === "b") breakBrick(s);
+    if (end === "ground" && !s.out) {
+      burst(s.x, s.y, ["#a08658", "#7d683f"], 10, 90);
+      sound("ground");
+    }
+    if (end !== "fly") return false;
+  }
   for (const [pos, vel] of [["x", "vx"], ["y", "vy"]]) {
     const before = s[pos];
     s[pos] += s[vel] * dt;
     const tile = tileAt(s.x, s.y);
-    if (tile === ".") continue;
+    if (tile === "." || s.out || s.z > wallTop(s.x, s.y)) continue; // passe par-dessus
     if (tile === "b") {
-      game.grid[Math.floor(s.y / CELL)][Math.floor(s.x / CELL)] = ".";
-      game.grid.paths = null; // les chemins déjà calculés ne valent plus rien
-      burst(s.x, s.y, ["#a8583a", "#c97a55", "#7d3d26"], 16, 130);
-      sound("brick");
+      breakBrick(s);
       return false;
     }
     s[pos] = before;
@@ -291,13 +319,20 @@ function updateShell(s, dt) {
 
   for (const t of game.tanks) {
     if (t.id === s.owner && !s.bounced) continue;
-    if (s.glanced !== t.id && span(t.x - s.x, t.y - s.y) < TANK.radius + SHELL.radius) {
+    if (s.glanced !== t.id && !(s.z > TANK_TOP) && span(t.x - s.x, t.y - s.y) < TANK.radius + SHELL.radius) {
       if (game.heavy && glanceOff(t, s)) continue; // dévié par le blindage, voir conduite.js
       damage(t, s);
       return false;
     }
   }
   return true;
+}
+
+function breakBrick(s) {
+  game.grid[Math.floor(s.y / CELL)][Math.floor(s.x / CELL)] = ".";
+  game.grid.paths = null; // les chemins déjà calculés ne valent plus rien
+  burst(s.x, s.y, ["#a8583a", "#c97a55", "#7d3d26"], 16, 130);
+  sound("brick");
 }
 
 function damage(t, s) {

@@ -47,6 +47,7 @@
             <label><input type="radio" name="opponent" value="expert"><span>Expert</span></label>
             <label title="Entraînez d'abord une IA"><input type="radio" name="opponent" value="mon-ia" id="my-ai" disabled><span>Votre IA</span></label>
           </fieldset>
+          <label class="field-choice" id="field-choice">Terrain <select id="field"></select></label>
           <div class="controls" id="controls">
             <div class="p1">
               <h3>Joueur 1</h3>
@@ -96,6 +97,10 @@
       <select id="drive-mode"><option value="arcade">Arcade</option><option value="realiste">Réaliste</option></select>
     </label>
     <p>Réaliste : le char a de l'inertie et la tourelle suit votre regard avec du retard. La croix montre où vous regardez, le cercle où pointe le canon. Les obus sont rapides, longs à recharger, et ricochent s'ils arrivent de biais.<span class="keyboard"> Maintenez <kbd>C</kbd> pour regarder autour de vous.</span></p>
+    <label><span>Hausse du canon</span>
+      <select id="lift-mode"><option value="main">À la main</option><option value="auto">Automatique</option></select>
+    </label>
+    <p>Avec les tirs réalistes, l'obus retombe avec la distance. À la main : levez la visée jusqu'à ce que le cercle, qui montre le point de chute, soit sur la cible.</p>
     <label><span>Sensibilité de la visée</span><input type="range" id="sensitivity" min="0.4" max="2.5" step="0.1" value="1"></label>
     <label><span>Volume</span><input type="range" id="volume" min="0" max="100" step="5" value="100"></label>
     <h3>Image</h3>
@@ -117,6 +122,7 @@
     <button id="close-settings" type="button">Fermer</button>
   </dialog>
   <script src="sim.js"></script>
+  <script src="cartes.js"></script>
   <script src="bot.js"></script>
   <script src="nn-wasm.js"></script>
   <script src="noyau.js"></script>

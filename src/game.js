@@ -15,8 +15,6 @@ const GAME_KEYS = new Set(KEYS.flatMap(k => Object.values(k).flat()));
 // ---------- État ----------
 const $ = id => document.getElementById(id);
 const tracks = document.createElement("canvas"); // traces de chenilles
-tracks.width = W;
-tracks.height = H;
 const tracksCtx = tracks.getContext("2d");
 const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -33,6 +31,7 @@ function startMatch() {
   setHeavy(prefs.heavy);
   game.scores = [0, 0];
   game.round = 0;
+  game.maps = FIELDS[$("field").value].maps;
   startRound();
 }
 
@@ -63,7 +62,10 @@ function endMatch() {
 
 // ---------- Effets ----------
 function clearTracks() {
-  tracksCtx.clearRect(0, 0, W, H);
+  const scale = Math.min(1, 960 / W); // grand terrain : calque moins fin, pour rester léger
+  tracks.width = Math.round(W * scale); // changer la taille efface aussi le calque
+  tracks.height = Math.round(H * scale);
+  tracksCtx.scale(scale, scale);
   game.tracksChanged = true;
 }
 
@@ -83,6 +85,7 @@ const SOUNDS = { // type d'onde, fréquence de départ, d'arrivée, durée, volu
   fire: ["square", 260, 70, 0.12, 0.10],
   bounce: ["triangle", 900, 500, 0.07, 0.12],
   brick: ["sawtooth", 160, 50, 0.15, 0.12],
+  ground: ["triangle", 120, 40, 0.12, 0.12],
   hit: ["sawtooth", 220, 60, 0.22, 0.16],
   explode: ["sawtooth", 130, 25, 0.7, 0.25],
   bonus: ["sine", 440, 990, 0.18, 0.15],
@@ -171,7 +174,7 @@ function showOverlay({ title, message, button, winner }) {
   $("message").textContent = message;
   $("action").textContent = button;
   $("controls").hidden = winner !== undefined;
-  $("opponent").hidden = game.paused;
+  $("opponent").hidden = $("field-choice").hidden = game.paused;
   $("quit").hidden = !game.paused;
   $("overlay").hidden = false;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -225,6 +228,24 @@ $("drive-mode").addEventListener("change", e => {
   savePrefs();
 });
 
+// Terrain : le menu montre tout de suite celui qu'on choisit.
+for (const [id, { label }] of Object.entries(FIELDS)) $("field").add(new Option(label, id));
+$("field").value = prefs.field in FIELDS ? prefs.field : "classique";
+$("field").addEventListener("change", e => {
+  prefs.field = e.target.value;
+  savePrefs();
+  showField();
+});
+function showField() {
+  game.round = 0;
+  game.maps = FIELDS[$("field").value].maps;
+  loadMap();
+  game.tanks = [makeTank(0), makeTank(1)];
+  game.shells = [];
+  game.bonuses = [];
+  clearTracks();
+}
+
 // ---------- Souris (toujours pour le joueur 1) ----------
 let sensitivity = Number(localStorage.getItem("tank-sensitivity")) || 1;
 $("sensitivity").value = sensitivity;
@@ -245,7 +266,8 @@ addEventListener("mousemove", e => {
   const aiming = game.state === "countdown" || game.state === "play";
   if (!aiming || game.paused || game.bots[0]) return;
   // Certains navigateurs envoient parfois un saut énorme : on le limite.
-  aimBy(game.tanks[0], clamp(e.movementX, -200, 200) * MOUSE_SPEED * sensitivity);
+  const speed = MOUSE_SPEED * sensitivity;
+  aimBy(game.tanks[0], clamp(e.movementX, -200, 200) * speed, -clamp(e.movementY, -200, 200) * speed);
 });
 $("arena").addEventListener("mousedown", e => {
   if (!$("overlay").hidden || e.button !== 0) return;
@@ -305,8 +327,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-game.grid = buildGrid(MAPS[0]);
-game.tanks = [makeTank(0), makeTank(1)];
+showField();
+showPrefs();
 updateHud();
 if (brain) {
   $("my-ai").disabled = false;

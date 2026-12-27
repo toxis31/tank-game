@@ -45,7 +45,6 @@ function skyDome(disc) {
 }
 const sky = skyDome(30);
 sky.scale.setScalar(8000);
-sky.position.set(W / 2, 0, H / 2);
 sky.renderOrder = -1;
 sky.frustumCulled = false;
 scene.add(sky);
@@ -60,16 +59,43 @@ scene.add(sky);
 }
 
 const sun = new THREE.DirectionalLight("#ffdcae", 4.2);
-sun.position.copy(SUN).multiplyScalar(1100).add(new THREE.Vector3(W / 2, 0, H / 2));
-sun.target.position.set(W / 2, 0, H / 2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.9;
-Object.assign(sun.shadow.camera, { left: -640, right: 640, top: 480, bottom: -480, near: 300, far: 1900 });
 scene.add(sun, sun.target);
 const flashLight = new THREE.PointLight("#ffb060", 0, 420, 1.6); // tirs et explosions
 scene.add(flashLight);
+
+function placeSun(views) {
+  const { x, y, r } = shadowSpot(views), k = r / 640, box = sun.shadow.camera;
+  sun.target.position.set(x, 0, y);
+  sun.position.copy(SUN).multiplyScalar(1100 * k).add(sun.target.position);
+  if (box.right === r) return;
+  Object.assign(box, { left: -r, right: r, top: 480 * k, bottom: -480 * k, near: 300 * k, far: 1900 * k });
+  box.updateProjectionMatrix();
+}
+
+// ---------- Décor propre à une taille de terrain ----------
+// Les fonctions de `builders` sont relancées par buildField() quand la taille change.
+let fieldKey = "", fieldParts = [];
+const builders = [];
+function addPart(mesh) {
+  scene.add(mesh);
+  fieldParts.push(mesh);
+  return mesh;
+}
+function buildField() {
+  fieldKey = `${COLS}x${ROWS}`;
+  for (const mesh of fieldParts) {
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    if (mesh.dispose) mesh.dispose();
+  }
+  fieldParts = [];
+  sky.position.set(W / 2, 0, H / 2);
+  for (const build of builders) build();
+}
 
 // ---------- Terrain ----------
 const hills = fbm(256, 5, 5);
@@ -80,7 +106,8 @@ function groundHeight(x, z) { // plat dans l'arène, dunes puis montagnes au loi
   const ridge = 1 - Math.abs(hills[(Math.floor((z + 9000) / 40) & 255) * 256 + (Math.floor((x + 9000) / 40) & 255)] * 2 - 1);
   return smooth(50, 420, out) * at * 46 + smooth(1500, 3000, out) * (ridge ** 2 * 620 + at * 260);
 }
-{
+const soil = standard(matter.dirt);
+builders.push(() => {
   const geometry = new THREE.PlaneGeometry(8000, 8000, 180, 180).rotateX(-Math.PI / 2);
   const p = geometry.attributes.position, uv = geometry.attributes.uv;
   for (let i = 0; i < p.count; i++) {
@@ -91,40 +118,43 @@ function groundHeight(x, z) { // plat dans l'arène, dunes puis montagnes au loi
     uv.setXY(i, x / 130, z / 130);
   }
   geometry.computeVertexNormals();
-  const material = standard(matter.dirt);
-  material.onBeforeCompile = shader => { // mélange deux échelles : la répétition ne se voit plus
-    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+  const ground = addPart(new THREE.Mesh(geometry, soil));
+  ground.receiveShadow = true;
+});
+soil.onBeforeCompile = shader => { // mélange deux échelles : la répétition ne se voit plus
+  shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
       vec3 near1 = texture2D(map, vMapUv).rgb, wide1 = texture2D(map, vMapUv * 0.23 + 0.37).rgb;
       float patch1 = texture2D(map, vMapUv * 0.041).r;
       diffuseColor.rgb *= mix(near1, wide1, 0.42) * (0.62 + patch1 * 1.25);`);
-  };
-  const ground = new THREE.Mesh(geometry, material);
-  ground.receiveShadow = true;
-  scene.add(ground);
-}
+};
 
 // Traces de chenilles : le même calque que stampTracks() remplit.
 const tracksTexture = new THREE.CanvasTexture(tracks);
 tracksTexture.colorSpace = THREE.SRGBColorSpace;
 tracksTexture.anisotropy = 8;
-function groundLayer(map, y, order, extra) {
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 1, ...extra }));
+const layerMaterial = extra => new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1, ...extra });
+function groundLayer(material, y, order) {
+  const plane = addPart(new THREE.Mesh(new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), material));
   plane.position.set(W / 2, y, H / 2);
   plane.receiveShadow = true;
   plane.renderOrder = order;
-  scene.add(plane);
-  return plane;
 }
-groundLayer(tracksTexture, 0.12, 1, { color: "#8d7a62" });
+const tracksMaterial = layerMaterial({ map: tracksTexture, color: "#8d7a62" });
 
 // Ombre douce au pied des murs, recalculée quand un mur tombe.
-const SHADE = 8, shadeW = COLS * SHADE, shadeH = ROWS * SHADE;
-const shadeData = new Uint8Array(shadeW * shadeH * 4);
-const shadeTexture = new THREE.DataTexture(shadeData, shadeW, shadeH);
-shadeTexture.magFilter = shadeTexture.minFilter = THREE.LinearFilter;
-shadeTexture.flipY = true;
-groundLayer(shadeTexture, 0.2, 2, { color: "#000", envMapIntensity: 0 });
+const SHADE = 8, shadeMaterial = layerMaterial({ color: "#000", envMapIntensity: 0 });
+let shadeW, shadeH, shadeData, shadeTexture = null;
+builders.push(() => {
+  tracksTexture.dispose(); // le calque a pu changer de taille
+  if (shadeTexture) shadeTexture.dispose();
+  shadeW = COLS * SHADE;
+  shadeH = ROWS * SHADE;
+  shadeData = new Uint8Array(shadeW * shadeH * 4);
+  shadeTexture = shadeMaterial.map = new THREE.DataTexture(shadeData, shadeW, shadeH);
+  shadeTexture.magFilter = shadeTexture.minFilter = THREE.LinearFilter;
+  groundLayer(tracksMaterial, 0.12, 1);
+  groundLayer(shadeMaterial, 0.2, 2);
+});
 function shadeGround() {
   let a = new Float32Array(shadeW * shadeH);
   for (let y = 0; y < shadeH; y++) for (let x = 0; x < shadeW; x++) {
@@ -141,7 +171,6 @@ function shadeGround() {
     a = b;
   }
   for (let y = 0; y < shadeH; y++) for (let x = 0; x < shadeW; x++) shadeData[((shadeH - 1 - y) * shadeW + x) * 4 + 3] = a[y * shadeW + x] * 215;
-  shadeTexture.flipY = false;
   shadeTexture.needsUpdate = true;
 }
 
@@ -193,34 +222,42 @@ function rockGeometry(detail) {
 }
 
 // ---------- Autour de l'arène ----------
-{ // enceinte en éléments de béton, comme sur une base militaire
+const barrierMaterial = standard(matter.concrete, cuttable), ruinMaterial = standard(matter.facade), rockMaterial = standard(matter.concrete, { color: "#b39d80" });
+const fieldInstances = (...args) => { const mesh = instances(...args); fieldParts.push(mesh); return mesh; };
+builders.push(() => { // enceinte en éléments de béton, comme sur une base militaire
   const profile = new THREE.Shape([[-7, 0], [7, 0], [6.4, 5], [2.6, 9], [2, 34], [-2, 34], [-2.6, 9], [-6.4, 5]].map(q => new THREE.Vector2(...q)));
   const geometry = boxUV(new THREE.ExtrudeGeometry(profile, { depth: 46.4, bevelEnabled: true, bevelSize: 0.4, bevelThickness: 0.4, bevelSegments: 1 }).translate(0, 0, -23.2), 60);
-  const barrier = instances(geometry, standard(matter.concrete, cuttable), (COLS + ROWS + 2) * 2);
+  const barrier = fieldInstances(geometry, barrierMaterial, (COLS + ROWS + 2) * 2);
   let n = 0;
   const lean = () => between(-0.015, 0.015);
   for (let i = 0; i < COLS; i++) for (const z of [-8, H + 8]) put(barrier, n++, (i + 0.5) * CELL, 0, z, 0, Math.PI / 2, lean());
   for (let i = -1; i <= ROWS; i++) for (const x of [-8, W + 8]) put(barrier, n++, x, i < 0 || i === ROWS ? -0.1 : 0, (i + 0.5) * CELL, 0, 0, lean());
   barrier.count = n;
-}
-{ // immeubles en ruine, étage par étage
+});
+builders.push(() => { // immeubles en ruine, étage par étage
   const module = boxUV(bevelBox(44, 38, 44, 0.8), 44, 38, 44, 0.5, 0.5), spots = [];
   const blocks = [[-330, -260, 4, 3, 5], [90, -330, 5, 2, 4], [560, -390, 4, 3, 6], [1190, -210, 3, 4, 5], [1260, 330, 3, 4, 4], [1010, 900, 5, 2, 5], [420, 960, 4, 3, 4], [-120, 880, 4, 2, 6], [-420, 420, 3, 4, 5], [-700, -80, 4, 4, 7], [1650, 60, 4, 4, 7], [760, -820, 5, 3, 7]];
-  for (const [x, z, nx, nz, floors] of blocks) for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+  for (const [x0, z0, nx, nz, floors] of blocks) {
+    const x = x0 > 480 ? x0 + W - 960 : x0, z = z0 > 312 ? z0 + H - 624 : z0; // repoussés autour des grands terrains
+    for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
     const wave = Math.sin(i * 0.9 + x) + Math.sin(k * 1.1 + z) + between(-0.6, 0.6); // le haut s'effondre par pans
     const top = Math.max(1, Math.round(floors * (wave > -0.7 ? 1 : 0.55)));
     for (let f = 0; f < top; f++) spots.push([x + i * 44, groundHeight(x, z) + 14 + f * 38, z + k * 44]);
+    }
   }
-  const ruins = instances(module, standard(matter.facade), spots.length, false);
+  const ruins = fieldInstances(module, ruinMaterial, spots.length, false);
   spots.forEach(([x, y, z], i) => put(ruins, i, x, y, z, 0, Math.floor(rnd() * 4) * Math.PI / 2, 0));
-}
-{ // rochers et touffes d'herbe sèche
-  const rocks = instances(rockGeometry(1), standard(matter.concrete, { color: "#b39d80" }), 260);
-  for (let i = 0; i < 260; i++) {
-    const inside = i < 120, x = inside ? rnd() * W : between(-900, W + 900), z = inside ? rnd() * H : between(-900, H + 900);
+});
+const fieldArea = () => Math.min(3.5, W * H / (960 * 624)); // plus de cailloux et d'herbe sur un grand terrain
+builders.push(() => {
+  const within = Math.round(120 * fieldArea()), rocks = fieldInstances(rockGeometry(1), rockMaterial, within + 140);
+  for (let i = 0; i < within + 140; i++) {
+    const inside = i < within, x = inside ? rnd() * W : between(-900, W + 900), z = inside ? rnd() * H : between(-900, H + 900);
     const far = Math.max(-x, x - W, -z, z - H, 0), s = inside ? between(0.5, 1.7) : far < 25 ? 1 : between(2, 6 + far / 40);
     put(rocks, i, x, groundHeight(x, z) + s * 0.15, z, rnd() * 0.5, rnd() * 6.3, 0, s, s, s * between(0.7, 1.3));
   }
+});
+{ // touffes d'herbe sèche
   const blade = document.createElement("canvas");
   blade.width = blade.height = 128;
   const g = blade.getContext("2d");
@@ -249,24 +286,37 @@ function rockGeometry(detail) {
   straw.onBeforeCompile = shader => { // même lumière sur les deux faces
     shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
   };
-  const grass = instances(cross, straw, 420, false);
+  builders.push(() => {
+  const within = Math.round(150 * fieldArea()), grass = fieldInstances(cross, straw, within + 270, false);
   grass.receiveShadow = true;
+  grass.visible = graphics.effects > 0;
+  extras.length = 0;
   extras.push(grass);
-  for (let i = 0; i < 420; i++) {
-    const inside = i < 150, x = inside ? rnd() * W : between(-500, W + 500), z = inside ? rnd() * H : between(-500, H + 500), s = inside ? between(2, 4.5) : between(5, 12);
+  for (let i = 0; i < within + 270; i++) {
+    const inside = i < within, x = inside ? rnd() * W : between(-500, W + 500), z = inside ? rnd() * H : between(-500, H + 500), s = inside ? between(2, 4.5) : between(5, 12);
     put(grass, i, x, groundHeight(x, z) - 0.2, z, 0, rnd() * 6.3, 0, s * 1.3, s, s * 1.3);
   }
+  });
 }
 
 // ---------- Murs ----------
-const wallBlocks = {
-  "#": instances(boxUV(bevelBox(47.8, 48, 47.8, 1.3), CELL, 48, CELL, 0.5, 0.5), standard(matter.steel, cuttable), COLS * ROWS),
-  b: instances(boxUV(bevelBox(47.8, 40, 47.8, 0.5), CELL / 1.5, 40 / 1.5, CELL / 1.5, 0.5, 0.5), standard(matter.brick, cuttable), COLS * ROWS),
+const wallKinds = {
+  "#": [boxUV(bevelBox(47.8, 48, 47.8, 1.3), CELL, 48, CELL, 0.5, 0.5), standard(matter.steel, cuttable)],
+  b: [boxUV(bevelBox(47.8, 40, 47.8, 0.5), CELL / 1.5, 40 / 1.5, CELL / 1.5, 0.5, 0.5), standard(matter.brick, cuttable)],
 };
+const wallBlocks = {}, fallen = new Set();
+let shownTiles = [];
+builders.push(() => {
+  for (const tile in wallKinds) {
+    wallBlocks[tile] = fieldInstances(...wallKinds[tile], COLS * ROWS);
+    wallBlocks[tile].count = 0;
+  }
+  shownTiles = new Array(COLS * ROWS).fill(".");
+  fallen.clear();
+});
 // Briques descellées, sur les murs et à leur pied ; il en reste un tas quand le mur tombe.
 const LOOSE = 12;
 const loose = instances(boxUV(bevelBox(6.4, 2.7, 3.1, 0.25), 90), standard(matter.brick, { color: "#e8d6c8", ...cuttable }), 130 * LOOSE);
-const shownTiles = new Array(COLS * ROWS).fill("."), fallen = new Set();
 const jitter = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 function syncWalls(onBrickLost) {

@@ -225,7 +225,7 @@ function syncTanks(dt, time) {
     live.hull.rotation.x = heavy ? t.roll : 0;
     Object.assign(live, { x: t.x, y: t.y, angle: t.angle });
     live.turret.rotation.y = -t.turret;
-    live.barrel.position.x = -5 * t.recoil;
+    poseBarrel(live.barrel, t);
     const flag = live.hull.userData.flag;
     if (!calmMotion) {
       const p = flag.geometry.attributes.position;

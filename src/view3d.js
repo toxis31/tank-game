@@ -3,8 +3,6 @@
 import * as THREE from "./vendor/three.module.min.js";
 
 const EYE = 25;          // hauteur de l'œil : sous le haut des murs
-const GUN_HEIGHT = 19;
-const WALL_HEIGHT = { "#": 48, b: 40 };
 const HAZE = "#e3cfa6";
 
 const renderer = new THREE.WebGLRenderer({
@@ -54,17 +52,14 @@ function speckle(g, w, h, count, colors, grain = 1) {
 }
 
 // ---------- Décor ----------
-let sun;
+let sun, dome, ground, concrete;
 function buildScenery() {
   scene.add(new THREE.HemisphereLight("#dfe9f2", "#a98f5e", 1.9));
   sun = new THREE.DirectionalLight("#ffe2b0", 2.6);
-  sun.position.set(W / 2 - 420, 620, H / 2 - 520);
-  sun.target.position.set(W / 2, 0, H / 2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.6;
-  Object.assign(sun.shadow.camera, { left: -640, right: 640, top: 520, bottom: -520, near: 50, far: 1800 });
   scene.add(sun, sun.target);
 
   // Ciel et reliefs à l'horizon, peints sur un cylindre.
@@ -89,10 +84,9 @@ function buildScenery() {
       g.fill();
     }
   });
-  const dome = new THREE.Mesh(
+  dome = new THREE.Mesh(
     new THREE.CylinderGeometry(2600, 2600, 2000, 48, 1, true),
     new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, fog: false }));
-  dome.position.set(W / 2, 620, H / 2);
   scene.add(dome);
   scene.background = new THREE.Color("#6f9fc0");
 
@@ -103,12 +97,12 @@ function buildScenery() {
   });
   sand.wrapS = sand.wrapT = THREE.RepeatWrapping;
   sand.repeat.set(30, 30);
-  const ground = addMesh(scene, new THREE.PlaneGeometry(6000, 6000), lambert({ map: sand }), W / 2, 0, H / 2);
+  ground = addMesh(scene, new THREE.PlaneGeometry(6000, 6000), lambert({ map: sand }), 0, 0, 0);
   ground.rotation.x = -Math.PI / 2;
   ground.castShadow = false;
 
   // Enceinte en béton
-  const concrete = lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 64, (g, w, h) => {
+  concrete = lambert({ clippingPlanes: [wallCut], map: paintTexture(512, 64, (g, w, h) => {
     g.fillStyle = "#9c9787";
     g.fillRect(0, 0, w, h);
     speckle(g, w, h, 900, ["#918c7c", "#a7a292"]);
@@ -117,9 +111,46 @@ function buildScenery() {
     g.fillStyle = "#b9b4a2";
     g.fillRect(0, 0, w, 6);
   }) });
-  for (const [x, z, sx, sz] of [
+}
+
+// Tout ce qui dépend de la taille du terrain ; refait quand elle change.
+let fieldKey = "", fieldParts = [], shownTiles = [];
+const wallBlocks = {};
+function buildField() {
+  fieldKey = `${COLS}x${ROWS}`;
+  for (const mesh of fieldParts) {
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    if (mesh.dispose) mesh.dispose();
+  }
+  dome.position.set(W / 2, 620, H / 2);
+  ground.position.set(W / 2, 0, H / 2);
+  tracksTexture.dispose(); // le calque a pu changer de taille
+  tracksPlane.scale.set(W, H, 1);
+  tracksPlane.position.set(W / 2, 0.15, H / 2);
+  fieldParts = [
     [W / 2, -6, W + 24, 12], [W / 2, H + 6, W + 24, 12], [-6, H / 2, 12, H], [W + 6, H / 2, 12, H],
-  ]) addMesh(scene, new THREE.BoxGeometry(sx, 34, sz), concrete, x, 17, z);
+  ].map(([x, z, sx, sz]) => addMesh(scene, new THREE.BoxGeometry(sx, BORDER_HEIGHT, sz), concrete, x, BORDER_HEIGHT / 2, z));
+  // Tous les murs d'un même type sont dessinés d'un seul coup.
+  for (const tile in wallMaterials) {
+    const mesh = wallBlocks[tile] = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(CELL, WALL_HEIGHT[tile], CELL), wallMaterials[tile], COLS * ROWS);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    scene.add(mesh);
+    fieldParts.push(mesh);
+  }
+  shownTiles = new Array(COLS * ROWS).fill(".");
+}
+
+function placeSun(views) {
+  const { x, y, r } = shadowSpot(views), k = r / 640, box = sun.shadow.camera;
+  sun.position.set(x - 420 * k, 620 * k, y - 520 * k);
+  sun.target.position.set(x, 0, y);
+  if (box.right === r) return;
+  Object.assign(box, { left: -r, right: r, top: 520 * k, bottom: -520 * k, near: 50 * k, far: 1800 * k });
+  box.updateProjectionMatrix();
 }
 
 // Traces de chenilles : le même calque que stampTracks() remplit.
@@ -127,10 +158,9 @@ const tracksTexture = new THREE.CanvasTexture(tracks);
 tracksTexture.colorSpace = THREE.SRGBColorSpace;
 tracksTexture.anisotropy = 8;
 const tracksPlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(W, H),
+  new THREE.PlaneGeometry(1, 1),
   lambert({ map: tracksTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
 tracksPlane.rotation.x = -Math.PI / 2;
-tracksPlane.position.set(W / 2, 0.15, H / 2);
 tracksPlane.receiveShadow = true;
 scene.add(tracksPlane);
 
@@ -175,17 +205,6 @@ const wallMaterials = {
     speckle(g, w, w, 3500, ["rgb(60 25 10 / 0.2)", "rgb(255 220 190 / 0.14)"], 0.4);
   }) }),
 };
-// Tous les murs d'un même type sont dessinés d'un seul coup.
-const wallBlocks = {};
-for (const tile in WALL_HEIGHT) {
-  const mesh = wallBlocks[tile] = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(CELL, WALL_HEIGHT[tile], CELL), wallMaterials[tile], COLS * ROWS);
-  mesh.castShadow = mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
-  mesh.count = 0;
-  scene.add(mesh);
-}
-const shownTiles = new Array(COLS * ROWS).fill(".");
 
 function syncWalls() {
   let changed = false;
@@ -260,6 +279,7 @@ function buildTank(colors) {
   flash.castShadow = flash.visible = false;
 
   [hull, shell, barrel].forEach(weld);
+  barrel.add(flash);
   turret.add(shell, barrel);
   hull.add(turret);
   hull.rotation.order = "YXZ";
@@ -292,7 +312,7 @@ function syncTanks() {
       m.hull.rotation.x = sway ? t.roll : 0;
     }
     live.turret.rotation.y = -t.turret;
-    live.barrel.position.x = -5 * t.recoil;
+    poseBarrel(live.barrel, t);
     live.flash.visible = t.recoil > 0.65;
     shield.visible = alive && t.shield;
     shield.position.set(t.x, 12, t.y);
@@ -315,8 +335,8 @@ function syncShells() {
     // Dans le canon, l'obus reste caché jusqu'à la bouche.
     if (!s.bounced && Math.hypot(s.x - owner.x, s.y - owner.y) < 26) mesh.visible = false;
     mesh.material = shellMaterials[s.owner];
-    mesh.position.set(s.x, GUN_HEIGHT, s.y);
-    mesh.rotation.y = -Math.atan2(s.vy, s.vx);
+    mesh.position.set(s.x, s.z ?? GUN_HEIGHT, s.y);
+    mesh.rotation.set(0, -Math.atan2(s.vy, s.vx), Math.atan2(s.vz || 0, span(s.vx, s.vy)), "YZX");
   });
 }
 
@@ -326,7 +346,7 @@ for (const kind in BONUS_COLORS) {
     map: paintTexture(128, 128, g => { g.translate(64, 64); g.scale(3.8, 3.8); paintBonus(g, kind); }),
   });
 }
-const bonusPool = Array.from({ length: BONUS.max }, () => {
+const bonusPool = Array.from({ length: BONUS.most }, () => {
   const sprite = new THREE.Sprite(bonusMaterials.repair);
   const base = addMesh(scene, new THREE.CylinderGeometry(11, 13, 2, 20), lambert({ color: "#f8f3e3" }), 0, 1, 0);
   scene.add(sprite);
@@ -379,7 +399,7 @@ function placeCamera(tank, time) {
   wallCut.constant = 1e6; // tous les murs entiers
   if (!tank) { // menu : tour lent au-dessus du terrain
     const a = calmMotion ? 0.9 : time * 0.06;
-    camera.position.set(W / 2 + Math.cos(a) * 640, 330, H / 2 + Math.sin(a) * 640);
+    camera.position.set(W / 2 + Math.cos(a) * W * 0.67, W * 0.34, H / 2 + Math.sin(a) * W * 0.67);
     camera.lookAt(W / 2, 0, H / 2);
     return;
   }
@@ -400,10 +420,13 @@ function placeCamera(tank, time) {
   if (chase) {
     cutWallsBehind(tank, gaze, 15);
     aimCamera(chase[0], chase[1] + (Math.random() - 0.5) * shake, chase[2], chase[3]);
+    camera.rotateX((tank.lookLift || 0) * 0.25); // lever la visée relève un peu l'image
     return;
   }
-  camera.position.set(tank.x, EYE + (Math.random() - 0.5) * shake, tank.y);
-  camera.rotation.set(0, -gaze - Math.PI / 2 + (Math.random() - 0.5) * shake * 0.01, 0);
+  // Le viseur monte avec le canon, qui cacherait sinon une cible lointaine.
+  const eyeHeight = EYE + 35 * Math.tan(Math.max(0, tank.lift || 0));
+  camera.position.set(tank.x, eyeHeight + (Math.random() - 0.5) * shake, tank.y);
+  camera.rotation.set(tank.lookLift || 0, -gaze - Math.PI / 2 + (Math.random() - 0.5) * shake * 0.01, 0, "YXZ");
 }
 
 // Vue à la 3e personne : derrière et au-dessus du tank, qui reste toujours dans le bas
@@ -423,17 +446,13 @@ function cutWallsBehind(tank, gaze, distance) {
 
 // Point de l'écran où l'obus arriverait : c'est là que se dessine le viseur.
 const impact = new THREE.Vector3();
-function aimOnScreen(v, gaze) {
-  const t = v.tank, foe = game.tanks[1 - t.id], off = angleDiff(gaze, viewAngle(t));
+function aimOnScreen(v, gaze, lift = 0, falls = false) {
+  const t = v.tank, off = angleDiff(gaze, viewAngle(t));
   if (Math.abs(off) > 0.75) return { x: off > 0 ? v.w - 22 : 22, y: v.h / 2 }; // hors du champ : au bord
-  let reach = 20;
-  for (; reach < 1200; reach += 6) {
-    const x = t.x + Math.cos(gaze) * reach, y = t.y + Math.sin(gaze) * reach;
-    if (tileAt(x, y) !== "." || foe.hp > 0 && Math.hypot(foe.x - x, foe.y - y) < TANK.radius) break;
-  }
+  const spot = aimPoint(t, gaze, lift, falls); // voir conduite.js
   camera.updateMatrixWorld();
-  impact.set(t.x + Math.cos(gaze) * reach, GUN_HEIGHT, t.y + Math.sin(gaze) * reach).project(camera);
-  return { x: (impact.x + 1) / 2 * v.w, y: thirdPerson ? (1 - impact.y) / 2 * v.h : v.h / 2 };
+  impact.set(spot.x, spot.z, spot.y).project(camera);
+  return { spot, x: (impact.x + 1) / 2 * v.w, y: thirdPerson || falls ? clamp((1 - impact.y) / 2 * v.h, 12, v.h - 12) : v.h / 2 };
 }
 
 function setLens(aspect) {
@@ -461,6 +480,8 @@ function render(views, width, height) {
     }
     renderer.setSize(width, height, false);
   }
+  if (fieldKey !== `${COLS}x${ROWS}`) buildField();
+  placeSun(views);
   if (game.tracksChanged) { tracksTexture.needsUpdate = true; game.tracksChanged = false; }
   syncWalls();
   syncTanks();
@@ -476,8 +497,8 @@ function render(views, width, height) {
     setLens(v.w / v.h);
     placeCamera(v.tank, time);
     const alive = v.tank && v.tank.hp > 0, heavy = alive && v.tank.look !== undefined;
-    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank)) : null;
-    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank)) : null;
+    v.aim = alive && (thirdPerson || heavy) ? aimOnScreen(v, gunAngle(v.tank), v.tank.lift, heavy) : null;
+    v.look = heavy ? aimOnScreen(v, viewAngle(v.tank), v.tank.lookLift) : null;
     // On ne voit pas sa propre tourelle de l'intérieur, seulement son canon.
     const own = !thirdPerson && v.tank && v.tank.hp > 0 ? models[v.tank.id] : null;
     if (own) own.live.shell.visible = own.shield.visible = false;

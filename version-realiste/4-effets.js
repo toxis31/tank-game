@@ -65,21 +65,22 @@ function flash(x, y, z, power) {
 
 const EFFECTS = {
   shot(x, z, a, owner) {
+    const up = Math.tan(game.tanks[owner].lift || 0), my = GUN_HEIGHT + 35 * up;
     const own = Math.min(...(game.bots[1] ? [game.tanks[0]] : game.tanks).map(t => Math.hypot(t.x - x, t.y - z))) < 25;
     playSound(own && !thirdPerson ? "cannon" : "shot", x, z);
     if (own) playSound("breech", x, z, { power: 0.4, wait: 0.28 });
     ejectCase(owner);
     const c = Math.cos(a), s = Math.sin(a), mx = x + c * 35, mz = z + s * 35;
-    flash(mx + c * 8, GUN_HEIGHT + 6, mz + s * 8, 9000);
-    for (let i = 0; i < 7; i++) puff(mx + c * i * 2.6, GUN_HEIGHT, mz + s * i * 2.6, { life: 0.09 + Math.random() * 0.05, size: 13 - i * 1.3, grow: 30, color: [9, 4.6, 1.5], alpha: 0.75, glow: 1 });
+    flash(mx + c * 8, my + 6, mz + s * 8, 9000);
+    for (let i = 0; i < 7; i++) puff(mx + c * i * 2.6, my + up * i * 2.6, mz + s * i * 2.6, { life: 0.09 + Math.random() * 0.05, size: 13 - i * 1.3, grow: 30, color: [9, 4.6, 1.5], alpha: 0.75, glow: 1 });
     for (let i = 0; i < 12; i++) {
       const v = 25 + Math.random() * 120;
-      puff(mx, GUN_HEIGHT, mz, { vx: spray(c * v, 34), vy: spray(6, 14), vz: spray(s * v, 34), life: 0.5 + Math.random() * 0.8, size: 5, grow: 26, color: WHITE, alpha: 0.32, drag: 3.6, lift: 6 });
+      puff(mx, my, mz, { vx: spray(c * v, 34), vy: spray(6 + up * v, 14), vz: spray(s * v, 34), life: 0.5 + Math.random() * 0.8, size: 5, grow: 26, color: WHITE, alpha: 0.32, drag: 3.6, lift: 6 });
     }
     for (let i = 0; i < 8; i++) puff(mx + spray(0, 14), 2, mz + spray(0, 14), { vx: spray(c * 22, 50), vy: 5, vz: spray(s * 22, 50), life: 0.7 + Math.random() * 0.5, size: 8, grow: 24, color: DUST, alpha: 0.25, drag: 3 });
     for (const side of [-1, 1]) for (let i = 0; i < 5; i++) { // frein de bouche : deux jets sur les côtés
       const v = 60 + i * 26;
-      puff(mx - c * 3, GUN_HEIGHT, mz - s * 3, { vx: -s * side * v - c * 14, vy: spray(2, 8), vz: c * side * v - s * 14, life: 0.28 + Math.random() * 0.35, size: 5, grow: 30, color: i < 2 ? [5, 2.6, 0.9] : WHITE, alpha: 0.4, glow: i < 2 ? 0.8 : 0, drag: 5 });
+      puff(mx - c * 3, my, mz - s * 3, { vx: -s * side * v - c * 14, vy: spray(2, 8), vz: c * side * v - s * 14, life: 0.28 + Math.random() * 0.35, size: 5, grow: 30, color: i < 2 ? [5, 2.6, 0.9] : WHITE, alpha: 0.4, glow: i < 2 ? 0.8 : 0, drag: 5 });
     }
   },
   sparks(x, y, z, n) {
@@ -96,6 +97,11 @@ const EFFECTS = {
   },
   impact(x, y, z, color) {
     for (let i = 0; i < 9; i++) puff(x, y, z, { vx: spray(0, 60), vy: 6 + Math.random() * 28, vz: spray(0, 60), life: 0.6 + Math.random() * 0.7, size: 6, grow: 24, color, alpha: 0.42, drag: 2.6 });
+  },
+  // Obus tombé au sol : gerbe de terre, plus haute que large
+  dirt(x, z) {
+    EFFECTS.burstOn(x, 3, z, 0, 0, DUST);
+    for (let i = 0; i < 22; i++) puff(spray(x, 8), 3, spray(z, 8), { vx: spray(0, 55), vy: 40 + Math.random() * 120, vz: spray(0, 55), life: 0.5 + Math.random() * 0.9, size: 5, grow: 20, color: i % 4 ? DUST : SOOT, alpha: 0.5, drag: 1.5, lift: -130 });
   },
   collapse(x, z) {
     playSound("collapse", x, z);
@@ -154,6 +160,13 @@ let markCount = 0, markRound = 0;
 function addMark(x, y, z, nx, nz, size) {
   const i = markCount++ % MAX_MARKS;
   put(marks, i, x + nx * 0.25, y, z + nz * 0.25, 0, Math.atan2(nx, nz), rnd() * 6.3, size);
+  showMarks();
+}
+function addCrater(x, z) {
+  put(marks, markCount++ % MAX_MARKS, x, 0.35, z, -Math.PI / 2, 0, rnd() * 6.3, 26 + Math.random() * 10);
+  showMarks();
+}
+function showMarks() {
   marks.count = Math.min(MAX_MARKS, markCount);
   marks.instanceMatrix.needsUpdate = true;
 }
@@ -189,31 +202,47 @@ function updateCases(dt) {
 const watched = new Map();  // obus en vol -> dernière position connue
 const health = [null, null], fired = new WeakMap(), due = { dust: [0, 0], fire: [0, 0] };
 
-// La trajectoire tombe un peu avec la distance. Seulement visuel : le jeu reste sur un plan.
-const shellHeight = age => Math.max(7, GUN_HEIGHT - 11 * age * age);
-
-// Un obus a disparu entre deux images : on prolonge sa course pour trouver ce qu'il a touché.
-function shellEnd({ x, y, vx, vy, age }) {
-  const speed = Math.hypot(vx, vy) || 1, stepX = vx / speed * 2, stepY = vy / speed * 2;
-  for (let i = 0; i < speed * 0.13 / 2; i++) {
-    const foe = game.tanks.find(t => Math.hypot(t.x - x, t.y - y) < TANK.radius + SHELL.radius + 2 && t.hurt > HURT_TIME - 0.2);
+// Un obus a disparu : on prolonge un peu sa course pour trouver ce qu'il a touché.
+function shellEnd({ x, y, z = GUN_HEIGHT, vx, vy, vz }, steps = 5) {
+  const speed = Math.hypot(vx, vy) || 1, stepX = vx / speed * 2, stepY = vy / speed * 2, dt = 2 / speed;
+  for (let i = 0; i < steps; i++) {
+    const foe = game.tanks.find(t => z < TANK_TOP + 4 && Math.hypot(t.x - x, t.y - y) < TANK.radius + SHELL.radius + 2 && t.hurt > HURT_TIME - 0.2);
     if (foe) {
-      EFFECTS.burstOn(x, GUN_HEIGHT - 4, y, -vx / speed, -vy / speed, SOOT);
+      EFFECTS.burstOn(x, clamp(z, 6, 22), y, -vx / speed, -vy / speed, SOOT);
       playSound("armor", x, y, { power: 1.2 });
       return;
     }
-    const alongX = tileAt(x + stepX, y) !== ".", alongY = !alongX && tileAt(x + stepX, y + stepY) !== ".";
+    if (vz !== undefined) { z += vz * dt; vz -= GRAVITY * dt; }
+    const out = outside(x, y);
+    if (z <= 0) {
+      EFFECTS.dirt(x, y);
+      if (!out) addCrater(x, y);
+      playSound("ground", x, y);
+      return;
+    }
+    if (!out && z < wallTop(x, y)) { // tombé sur le dessus d'un mur
+      EFFECTS.burstOn(x, wallTop(x, y), y, 0, 0, DUST);
+      playSound("steel", x, y);
+      return;
+    }
+    const blocked = (px, py) => !out && z < wallTop(px, py);
+    const alongX = blocked(x + stepX, y), alongY = !alongX && blocked(x + stepX, y + stepY);
     if (alongX || alongY) {
-      const nx = alongX ? -Math.sign(stepX) : 0, nz = alongY ? -Math.sign(stepY) : 0, h = shellHeight(age);
-      const outside = x + stepX < 0 || y + stepY < 0 || x + stepX >= W || y + stepY >= H;
-      EFFECTS.burstOn(x, h, y, nx, nz, DUST);
-      addMark(alongX ? Math.round((x + stepX) / CELL) * CELL : x, h, alongY ? Math.round((y + stepY) / CELL) * CELL : y, nx, nz, 13 + Math.random() * 5);
-      playSound(outside ? "blast" : "steel", x, y);
+      const nx = alongX ? -Math.sign(stepX) : 0, nz = alongY ? -Math.sign(stepY) : 0;
+      EFFECTS.burstOn(x, z, y, nx, nz, DUST);
+      addMark(alongX ? Math.round((x + stepX) / CELL) * CELL : x, z, alongY ? Math.round((y + stepY) / CELL) * CELL : y, nx, nz, 13 + Math.random() * 5);
+      playSound(outside(x + stepX, y + stepY) ? "blast" : "steel", x, y);
       return;
     }
     x += stepX;
     y += stepY;
   } // rien : une brique vient de tomber (voir collapse) ou la manche est finie
+}
+
+function ricochet({ x, y, z = GUN_HEIGHT }) {
+  EFFECTS.sparks(x, z, y, 24);
+  EFFECTS.impact(x, z, y, DUST);
+  playSound("ricochet", x, y);
 }
 
 function watchGame(dt) {
@@ -224,30 +253,31 @@ function watchGame(dt) {
     const a = gunAngle(t);
     EFFECTS.shot(t.x, t.y, a, i);
     // À bout portant, l'obus peut déjà avoir touché avant la première image.
-    if (!game.shells.some(s => s.owner === i && !watched.has(s))) shellEnd({ x: t.x, y: t.y, vx: Math.cos(a) * SHELL.speed, vy: Math.sin(a) * SHELL.speed, age: 0 });
+    if (!game.shells.some(s => s.owner === i && !watched.has(s))) {
+      const shell = { x: t.x, y: t.y, vx: Math.cos(a) * SHELL.speed, vy: Math.sin(a) * SHELL.speed };
+      if (game.heavy) liftShell(shell, t.lift);
+      shellEnd(shell, 55);
+    }
   });
   for (const s of game.shells) {
-    const seen = watched.get(s) || { x: s.x, y: s.y, age: 0, near: false };
-    if (s.bounced && !seen.bounced) {
-      const h = shellHeight(seen.age);
-      EFFECTS.sparks(s.x, h, s.y, 24);
-      EFFECTS.impact(s.x, h, s.y, DUST);
-      playSound("ricochet", s.x, s.y);
-    }
+    const z = s.z ?? GUN_HEIGHT, seen = watched.get(s) || { x: s.x, y: s.y, z, age: 0, near: false };
+    if (s.bounced && !seen.bounced) ricochet(s);
     // Fine traînée de vapeur, régulière quelle que soit la vitesse d'affichage
     const gone = Math.hypot(s.x - seen.x, s.y - seen.y), owner = game.tanks[s.owner];
     for (let d = 0; d < gone; d += 13) {
       const x = mix(s.x, seen.x, d / gone), y = mix(s.y, seen.y, d / gone);
-      if (Math.hypot(x - owner.x, y - owner.y) > 36) puff(x, shellHeight(seen.age), y, { life: 0.35, size: 1.6, grow: 8, color: WHITE, alpha: 0.13 });
+      if (Math.hypot(x - owner.x, y - owner.y) > 36) puff(x, mix(z, seen.z, d / gone), y, { life: 0.35, size: 1.6, grow: 8, color: WHITE, alpha: 0.13 });
     }
     const listener = game.tanks[0];
-    if (!seen.near && s.owner !== 0 && listener.hp > 0 && Math.hypot(s.x - listener.x, s.y - listener.y) < 85) { seen.near = true; playSound("flyby", s.x, s.y, { power: 0.7 }); }
-    watched.set(s, { x: s.x, y: s.y, vx: s.vx, vy: s.vy, bounced: s.bounced, near: seen.near, age: seen.age + dt });
+    if (!seen.near && z < 70 && s.owner !== 0 && listener.hp > 0 && Math.hypot(s.x - listener.x, s.y - listener.y) < 85) { seen.near = true; playSound("flyby", s.x, s.y, { power: 0.7 }); }
+    watched.set(s, { x: s.x, y: s.y, z, bounced: s.bounced, near: seen.near, age: seen.age + dt });
   }
   for (const [s, seen] of watched) {
     if (flying.has(s)) continue;
     watched.delete(s);
-    if (game.state === "play" || game.state === "roundEnd") shellEnd(seen);
+    if (game.state !== "play" && game.state !== "roundEnd") continue;
+    if (s.bounced && !seen.bounced) ricochet(s); // rebond puis chute entre deux images
+    shellEnd(s);
   }
   updateCases(dt);
   game.tanks.forEach((t, i) => {
@@ -340,8 +370,8 @@ function syncShells() {
     if (!s) return;
     const owner = game.tanks[s.owner], out = Math.hypot(s.x - owner.x, s.y - owner.y), age = (watched.get(s) || { age: 0 }).age;
     if (!s.bounced && out < 33) mesh.visible = false; // encore dans le canon
-    mesh.position.set(s.x, shellHeight(age), s.y);
-    mesh.rotation.set(calmMotion ? 0 : age * 60, -Math.atan2(s.vy, s.vx), -22 * age / SHELL.speed); // tourne sur lui-même, pique un peu
+    mesh.position.set(s.x, s.z ?? GUN_HEIGHT, s.y);
+    mesh.rotation.set(calmMotion ? 0 : age * 60, -Math.atan2(s.vy, s.vx), Math.atan2(s.vz || 0, span(s.vx, s.vy))); // tourne sur lui-même, suit sa trajectoire
     streak.material = streakMaterials[s.owner];
     streak.scale.x = s.bounced ? 14 : Math.min(SHELL.speed / 18, out - 30);
   });
@@ -375,7 +405,7 @@ for (const kind in BONUS_COLORS) {
   sign.colorSpace = THREE.SRGBColorSpace;
   crateFaces[kind] = { crate: new THREE.MeshStandardMaterial({ map, roughness: 0.85 }), sign: new THREE.SpriteMaterial({ map: sign }) };
 }
-const bonusPool = Array.from({ length: BONUS.max }, () => {
+const bonusPool = Array.from({ length: BONUS.most }, () => {
   const crate = new THREE.Mesh(new THREE.BoxGeometry(18, 12, 13), crateFaces.repair.crate), sign = new THREE.Sprite(crateFaces.repair.sign);
   crate.castShadow = crate.receiveShadow = true;
   scene.add(crate, sign);
