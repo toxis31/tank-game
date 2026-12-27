@@ -2,7 +2,15 @@
 
 Un jeu de tank en 3D, à la première personne, et de quoi comprendre les réseaux de neurones : on les entraîne, on les compresse, et on voit tout de suite l'effet sur le tank.
 
-## Lancer
+## Jouer en ligne
+
+Rien à télécharger :
+
+- [Le jeu](https://toxis31.github.io/tank-game/)
+- [L'entraînement d'une IA](https://toxis31.github.io/tank-game/Entrainement.html)
+- [Le cours sur les réseaux de neurones](https://toxis31.github.io/tank-game/Cours.html)
+
+## Lancer sur son PC
 
 Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucune installation, aucune connexion : chaque fichier contient tout ce qu'il lui faut.
 
@@ -18,6 +26,7 @@ Il faut un navigateur récent (Edge, Chrome ou Firefox). Votre IA et vos essais 
 
 ```
 Tank.html, Entrainement.html, Cours.html   pages prêtes à l'emploi, produites par construire.py
+index.html, .nojekyll                      entrée du site en ligne (GitHub Pages)
 construire.py                              assemble ces pages à partir de src
 src/                                       le code
   sim.js, bot.js                           règles du jeu, bots
