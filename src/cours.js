@@ -119,16 +119,57 @@ function buildItem(item) {
   const title = el("h3", { textContent: item.label });
   box.append(title);
   if (item.code) box.append(el("code", { textContent: item.code }));
-  const custom = { lab: labControl, filters: filtersControl, dense: denseControl, compress: compressControl, chip: chipControl, delay: delayControl }[item.type];
+  const custom = { lab: labControl, filters: filtersControl, dense: denseControl, compress: compressControl, chip: chipControl, delay: delayControl, goto: gotoControl, text: () => "" }[item.type];
   box.append(custom ? custom(item) : optionsControl(item));
-  for (const [key, lead] of [["what", ""], ["tank", "Sur le tank. "], ["course", "Dans vos cours. "]]) {
+  for (const [key, lead] of [["what", ""], ["tank", "Sur le tank. "], ["play", "Façon de jouer. "], ["course", "Dans vos cours. "]]) {
     if (!item[key]) continue;
     const p = el("p", { className: key });
     if (lead) p.append(el("b", { textContent: lead }));
     p.append(nbsp(item[key]));
     box.append(p);
+    if (key === "play") box.append(playTable(item));
   }
   return box;
+}
+
+// Tableau des mesures de comportement sous un paramètre.
+function playTable({ label, compare, styles, foe = "difficile" }) {
+  const cell = (v, unit = "") => v === null ? "–" : `${fr(v, 1)}${unit}`;
+  const heads = compare
+    ? ["Réglage", "Gagnées", "Tirs", "Réussis", "Reçus", "Avance"]
+    : ["Réglage", "Victoires", "Tirs", "Réussis", "Tirs prédictifs", "Coups reçus", "Avance", "Recule", "Durée"];
+  const lines = compare
+    ? compare.map(([name, key]) => {
+      const [win, shots, hit, taken, forward] = MEASURED[key];
+      return [name, cell(win), cell(shots), cell(hit, " %"), cell(taken), cell(forward, " %")];
+    })
+    : styles.map(([name, key]) => {
+      const [win, shots, hit, taken, forward, back, time, lead] = STYLED[key][foe];
+      return [name, cell(win, " %"), cell(shots), cell(hit, " %"), cell(lead, " %"), cell(taken), cell(forward, " %"), cell(back, " %"), cell(time, " s")];
+    });
+  const table = el("table", { className: "play-table" });
+  table.innerHTML = `<caption>${compare ? `Manches gagnées sur 40, puis par manche : tirs, tirs réussis, coups reçus, temps passé à avancer${compare.some(([, key]) => key === "ref") ? ". Ligne foncée : réseau de référence" : ""}` : "Moyennes par manche"}${styles && lines.some(l => l[0].endsWith("*")) ? ". * : vitesse 0,001 et curiosité 0,02, sauf réglage indiqué ; sans étoile : 0,0003 et 0,005" : ""}</caption>
+    <thead><tr>${heads.map((h, i) => `<th${i ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead>
+    <tbody>${lines.map((l, r) => `<tr${compare && compare[r][1] === "ref" ? ' class="on"' : ""}>${l.map((v, i) => i ? `<td class="n">${nbsp(v)}</td>` : `<th scope="row">${v}</th>`).join("")}</tr>`).join("")}</tbody>`;
+  const box = el("div", { className: "scroll" }, table);
+  box.setAttribute("aria-label", `Mesures : ${label}`);
+  return box;
+}
+
+function gotoControl() {
+  return el("p", {}, el("a", { href: "train.html", textContent: "Ouvrir la page Entraînement" }));
+}
+
+// Décrit en une phrase la façon de jouer relevée pendant un examen.
+function describeStyle(exam) {
+  if (!exam || !exam.steps) return ""; // essai enregistré avant cette mesure
+  const shots = exam.shots / exam.rounds, hit = exam.shots ? exam.hits / exam.shots : 0, taken = exam.taken / exam.rounds;
+  const forward = exam.forward / exam.steps, back = exam.back / exam.steps, traits = [];
+  traits.push(shots < 1 ? "il n'ose presque pas tirer" : shots < 3.5 ? "il est prudent" : "il attaque volontiers");
+  if (shots >= 1) traits.push(hit >= 0.55 ? "choisit bien ses tirs" : hit < 0.4 ? "gaspille ses obus" : "vise correctement");
+  if (forward > 0.7) traits.push("fonce tout droit");
+  traits.push(taken > 2.4 ? "se fait beaucoup toucher" : taken < 1.6 ? "esquive bien" : "encaisse quelques coups");
+  return `Façon de jouer : ${traits.slice(0, -1).join(", ")} et ${traits[traits.length - 1]}. ${fr(shots, 1)} tirs par manche, ${fr(hit * 100)} % réussis, ${fr(taken, 1)} coups reçus. Il avance ${fr(forward * 100)} % du temps et recule ${fr(back * 100)} %.`;
 }
 
 function radios(name, options, value, onChange, legend) {
@@ -378,7 +419,7 @@ worker.onmessage = ({ data: m }) => {
     }
     case "retaken":
       work.record(m.exam);
-      finish(`${m.exam.win} manches gagnées sur ${m.exam.rounds} contre le ${OPPONENTS[m.exam.opponent]}${m.delay ? `, avec ${m.delay * 100} ms de retard` : ", sans retard"}.`);
+      finish(`${m.exam.win} manches gagnées sur ${m.exam.rounds} contre le ${OPPONENTS[m.exam.opponent]}${m.delay ? `, avec ${m.delay * 100} ms de retard` : ", sans retard"}. ${describeStyle(m.exam)}`);
       break;
     case "failure":
       finish(`Le calcul s'est arrêté : ${m.text}`);
@@ -456,10 +497,16 @@ function drawPanel() {
       quantification: `${canvasPanel("Répartition des poids", "histogram", 170)}<div id="versions"></div>`,
       puce: `${canvasPanel("Roofline", "roof", 210)}<div id="roof-table"></div>`,
       essais: canvasPanel("Taille et exactitude de vos essais", "pareto", 270) + `<p>${nbsp("Points pleins : essais Pareto-optimaux. Les autres sont dominés : un essai plus petit fait au moins aussi bien.")}</p>`,
+      style: `<h2>Le réseau au volant</h2><p id="now-style"></p>`,
     }[chapter.id];
     bindTooltips();
   }
-  ({ taille: showSummary, entrainement: showCurves, quantification: showVersions, puce: showChip, essais: showPareto })[chapter.id]();
+  ({ taille: showSummary, entrainement: showCurves, quantification: showVersions, puce: showChip, essais: showPareto, style: showStyle })[chapter.id]();
+}
+
+function showStyle() {
+  $("now-style").textContent = nbsp(describeStyle(current && current.exam) ||
+    "Entraînez un réseau avec le bouton ci-dessus : sa façon de jouer s'affichera ici.");
 }
 
 function showSummary() {
@@ -555,7 +602,7 @@ function showCurves() {
   const r = trained && trained.result;
   $("heads").innerHTML = r ? `<table><thead><tr><th>Sur 1 500 exemples de test</th><th class="n">Rotation</th><th class="n">Déplacement</th><th class="n">Tir</th><th class="n">Les trois</th></tr></thead>
     <tbody><tr><td>Exactitude</td>${r.heads.map(v => `<td class="n">${percent(v)}</td>`).join("")}<td class="n">${percent(r.testAcc)}</td></tr></tbody></table>
-    <p>${nbsp(`En ${ROUNDS} manches contre le ${OPPONENTS[r.exam.opponent]} : ${r.exam.shots} tirs, ${r.exam.hits} touchés, ${r.exam.taken} impacts reçus. Entraînement : ${fr(r.seconds, 1)} s.`)}</p>` : "";
+    <p>${nbsp(`En ${ROUNDS} manches contre le ${OPPONENTS[r.exam.opponent]} : ${r.exam.shots} tirs, ${r.exam.hits} touchés, ${r.exam.taken} impacts reçus. Entraînement : ${fr(r.seconds, 1)} s.`)}</p><p>${nbsp(describeStyle(r.exam))}</p>` : "";
 }
 
 // ----- Quantification -----
@@ -600,7 +647,7 @@ function showVersions() {
     body.append(row);
   });
   table.append(body);
-  $("versions").append(table);
+  $("versions").append(table, el("p", { textContent: nbsp(describeStyle(current && current.exam)) }));
 }
 
 // Les poids de la plus grosse couche, avant et après les réglages choisis

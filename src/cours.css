@@ -69,6 +69,13 @@
 .cours td button:hover, .cours .link:hover { background: none; color: var(--ink); }
 .lesson h3.after { margin-top: 32px; font-size: 19px; }
 
+.item a { color: #14504f; font-weight: 600; }
+.lesson .play-table { margin-top: 8px; font-size: 13px; }
+.play-table caption { padding-bottom: 2px; font-size: 12px; text-align: left; color: #6a6b5c; }
+.play-table th, .play-table td { padding: 4px 8px 4px 0; }
+.play-table tbody th { border-bottom-color: #ddd2b2; font-weight: 400; white-space: nowrap; }
+.play-table tr.on th { background: #e5dcc1; }
+
 /* ----- Banc d'essai ----- */
 .bench { grid-area: bench; overflow-y: auto; padding: 0 20px 16px; scrollbar-color: #5b6052 transparent; }
 .arena-head { display: flex; align-items: center; gap: 12px; height: 38px; font-size: 14px; }

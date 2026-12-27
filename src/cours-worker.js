@@ -182,9 +182,35 @@ async function fit({ config, training, exam }, mine) {
 }
 
 // ---------- Examen : de vraies manches ----------
+// Note comment le réseau se déplace, et s'il vise devant une cible qui passe de côté.
+function watchStyle(tally, side, student) {
+  let shots = 0, last = null;
+  return () => {
+    const me = game.tanks[side], foe = game.tanks[1 - side], gap = dist(me, foe), [turn, drive] = student.action;
+    tally.steps++;
+    tally.gap += gap;
+    if (drive === 2) tally.forward++;
+    else if (drive === 0) tally.back++;
+    else if (TURNS[turn] === 0) tally.still++;
+    if (last && me.shots > shots) {
+      const delay = gap / SHELL.speed / (DECISION * STEP), now = Math.atan2(foe.y - me.y, foe.x - me.x);
+      const then = Math.atan2(foe.y + (foe.y - last.y) * delay - me.y, foe.x + (foe.x - last.x) * delay - me.x);
+      const shift = angleDiff(then, now), off = angleDiff(me.angle, now);
+      if (Math.abs(shift) > 0.08 && Math.abs(off) < 0.6) {
+        tally.moving++;
+        if (off * Math.sign(shift) > Math.abs(shift) / 2) tally.lead++;
+      }
+    }
+    shots = me.shots;
+    last = { x: foe.x, y: foe.y };
+  };
+}
+
 async function playExam(model, { opponent, rounds, delay }, mine) {
   seedRandom(EXAM_SEED);
-  const tally = { opponent, rounds, win: 0, loss: 0, draw: 0, shots: 0, hits: 0, taken: 0 };
+  const tally = { opponent, rounds, win: 0, loss: 0, draw: 0, shots: 0, hits: 0, taken: 0,
+    // façon de jouer, relevée à chaque décision
+    steps: 0, forward: 0, back: 0, still: 0, gap: 0, moving: 0, lead: 0 };
   game = newGame();
   for (let r = 0; r < rounds; r++) {
     const side = r % 2, student = new Student(side, model, delay);
@@ -193,8 +219,10 @@ async function playExam(model, { opponent, rounds, delay }, mine) {
     game.round = r;
     startRound();
     game.state = "play";
+    const watch = watchStyle(tally, side, student);
     for (let k = 0; k < 45 / STEP && game.state === "play"; k++) {
       update(STEP);
+      if (k % DECISION === DECISION - 1) watch();
       if (k % 600 === 0 && !await breathe(mine)) return null;
     }
     const me = game.tanks[side], foe = game.tanks[1 - side];
