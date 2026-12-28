@@ -475,12 +475,23 @@ function buildGrid(half) {
 // Charge la carte de la manche ; game.maps remplace la liste par défaut.
 function loadMap() {
   const maps = game.maps || MAPS, half = maps[game.round % maps.length];
-  COLS = half[0].length * 2;
-  ROWS = half.length;
+  setSize(half[0].length * 2, half.length);
+  game.grid = buildGrid(half);
+}
+
+function setSize(cols, rows) {
+  if (cols === COLS && rows === ROWS) return;
+  COLS = cols;
+  ROWS = rows;
   W = COLS * CELL;
   H = ROWS * CELL;
   BONUS.max = Math.min(BONUS.most, 1 + Math.ceil(COLS * ROWS / 300)); // 2 sur une petite carte
-  game.grid = buildGrid(half);
+}
+
+// Passe d'une partie à une autre, dont le terrain n'a pas forcément la même taille (entraînement).
+function enterGame(other) {
+  game = other;
+  if (game.grid.length) setSize(game.grid[0].length, game.grid.length);
 }
 
 function makeTank(id) {
@@ -812,7 +823,7 @@ function updateParticles(dt) {
 // Terrains proposés dans le menu. Comme dans sim.js, on dessine la moitié gauche ; la droite
 // est la même, tournée de 180°. Une carte peut avoir n'importe quelle taille : toutes les lignes
 // ont la même longueur, leur nombre est impair, et les cases de départ (2e colonne, ligne du
-// milieu) restent vides. L'entraînement et le cours n'utilisent que MAPS.
+// milieu) restent vides. Le cours et l'entraînement manuel n'utilisent que MAPS.
 const VILLAGE = [ // 30 x 19 : maisons de briques et rues
   "...............",
   "..bbb...bb.....",
@@ -2038,6 +2049,25 @@ function chooseAction(out, at, action) {
   return logp;
 }
 
+// Pour jouer sans apprendre. heat : part de hasard, de 1 (comme à l'entraînement) à 0
+// (toujours la commande la plus probable).
+function playAction(out, at, action, heat) {
+  if (heat === 1) { chooseAction(out, at, action); return; }
+  for (let h = 0, from = at; h < HEADS.length; from += HEADS[h++]) {
+    let best = 0;
+    for (let j = 1; j < HEADS[h]; j++) if (out[from + j] > out[from + best]) best = j;
+    if (heat > 0) {
+      let sum = 0;
+      const weight = j => Math.exp((out[from + j] - out[from + best]) / heat);
+      for (let j = 0; j < HEADS[h]; j++) sum += weight(j);
+      let pick = 0, left = Math.random() * sum;
+      while (pick < HEADS[h] - 1 && (left -= weight(pick)) > 0) pick++;
+      best = pick;
+    }
+    action[h] = best;
+  }
+}
+
 const softmaxBuffers = {};
 function softmax(values, at, length) {
   const probs = softmaxBuffers[length] || (softmaxBuffers[length] = new Float64Array(length));
@@ -2050,9 +2080,10 @@ function softmax(values, at, length) {
 
 // ---------- Pilote utilisable dans le jeu, à la place d'un Bot ----------
 class NeuralBot {
-  constructor(id, net, label = "Votre IA") {
+  constructor(id, net, label = "Votre IA", heat = 1) {
     this.id = id;
     this.net = net;
+    this.heat = heat;
     this.level = { label };
     this.map = new Float32Array(MAP_LENGTH);
     this.measures = new Float32Array(MEASURES);
@@ -2068,7 +2099,7 @@ class NeuralBot {
   control(me, foe) {
     if (this.tick === 0) {
       observe(me, foe, this.memo, this.map, 0, this.measures, 0);
-      chooseAction(this.net.forward(this.map, this.measures, 1), 0, this.action);
+      playAction(this.net.forward(this.map, this.measures, 1), 0, this.action, this.heat);
     }
     const input = actionInput(this.action, this.tick);
     this.tick = (this.tick + 1) % DECISION;
@@ -2130,10 +2161,11 @@ class Teacher extends Bot {
       action[2] = plan.input.fire && me.cooldown <= 0 ? 1 : 0;
       return;
     }
-    const diff = angleDiff(plan.angle, me.angle), wanted = diff / (TANK.turn * STEP);
+    const pace = (game.heavy ? HEAVY.turn : TANK.turn) * STEP; // rotation en un pas
+    const diff = angleDiff(plan.angle, me.angle), wanted = diff / pace;
     let best = 3;
     TURNS.forEach((t, i) => { if (Math.abs(t - wanted) < Math.abs(TURNS[best] - wanted)) best = i; });
-    const turned = TURNS[best] * TANK.turn * STEP;
+    const turned = TURNS[best] * pace;
     const ghost = { ...me, angle: me.angle + turned, cooldown: me.cooldown - DECISION * STEP };
     action[0] = best;
     action[1] = plan.advance && Math.abs(diff) < 0.5 ? 2 : 1;
@@ -2146,7 +2178,7 @@ class Teacher extends Bot {
 
 // Conduite réaliste, utilisée quand game.heavy est vrai : le char a du poids, et la tourelle
 // suit le regard à sa propre vitesse. sim.js l'appelle à la place de la conduite d'origine ;
-// l'entraînement des IA ne la connaît pas et garde les règles de base.
+// seul le mode automatique de l'entraînement peut l'apprendre (« règles réalistes »).
 // Vitesses en unités par seconde, angles en radians.
 const HEAVY = {
   forward: 130, reverse: 70, // vitesses maximales
@@ -3078,7 +3110,7 @@ function makeOpponent() {
   if (value !== "mon-ia" || !brain) return null;
   const net = newNet(brain.config);
   net.importWeights(brain.weights);
-  return new NeuralBot(1, net);
+  return new NeuralBot(1, net, undefined, brain.heat);
 }
 
 // Nom et description de l'adversaire choisi, ou null pour deux joueurs.
@@ -3086,9 +3118,10 @@ function describeOpponent() {
   const value = chosenOpponent();
   if (value !== "mon-ia" || !brain) return LEVELS[value];
   const minutes = Math.round(brain.progress.decisions * DECISION * STEP / 60);
+  const other = (brain.rules === "realiste") !== prefs.heavy ? ` Attention : elle a appris les règles ${prefs.heavy ? "arcade" : "réalistes"}, elle sera moins forte ici.` : "";
   return {
     label: "Votre IA",
-    about: `Le réseau que vous avez entraîné : ${brain.progress.rounds.toLocaleString("fr-FR")} manches, ${minutes} min de jeu vécu.`,
+    about: `Le réseau que vous avez entraîné : ${brain.progress.rounds.toLocaleString("fr-FR")} manches, ${minutes} min de jeu vécu.${other}`,
   };
 }
 

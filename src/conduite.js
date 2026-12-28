@@ -2,7 +2,7 @@
 
 // Conduite réaliste, utilisée quand game.heavy est vrai : le char a du poids, et la tourelle
 // suit le regard à sa propre vitesse. sim.js l'appelle à la place de la conduite d'origine ;
-// l'entraînement des IA ne la connaît pas et garde les règles de base.
+// seul le mode automatique de l'entraînement peut l'apprendre (« règles réalistes »).
 // Vitesses en unités par seconde, angles en radians.
 const HEAVY = {
   forward: 130, reverse: 70, // vitesses maximales

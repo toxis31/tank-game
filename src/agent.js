@@ -127,6 +127,25 @@ function chooseAction(out, at, action) {
   return logp;
 }
 
+// Pour jouer sans apprendre. heat : part de hasard, de 1 (comme à l'entraînement) à 0
+// (toujours la commande la plus probable).
+function playAction(out, at, action, heat) {
+  if (heat === 1) { chooseAction(out, at, action); return; }
+  for (let h = 0, from = at; h < HEADS.length; from += HEADS[h++]) {
+    let best = 0;
+    for (let j = 1; j < HEADS[h]; j++) if (out[from + j] > out[from + best]) best = j;
+    if (heat > 0) {
+      let sum = 0;
+      const weight = j => Math.exp((out[from + j] - out[from + best]) / heat);
+      for (let j = 0; j < HEADS[h]; j++) sum += weight(j);
+      let pick = 0, left = Math.random() * sum;
+      while (pick < HEADS[h] - 1 && (left -= weight(pick)) > 0) pick++;
+      best = pick;
+    }
+    action[h] = best;
+  }
+}
+
 const softmaxBuffers = {};
 function softmax(values, at, length) {
   const probs = softmaxBuffers[length] || (softmaxBuffers[length] = new Float64Array(length));
@@ -139,9 +158,10 @@ function softmax(values, at, length) {
 
 // ---------- Pilote utilisable dans le jeu, à la place d'un Bot ----------
 class NeuralBot {
-  constructor(id, net, label = "Votre IA") {
+  constructor(id, net, label = "Votre IA", heat = 1) {
     this.id = id;
     this.net = net;
+    this.heat = heat;
     this.level = { label };
     this.map = new Float32Array(MAP_LENGTH);
     this.measures = new Float32Array(MEASURES);
@@ -157,7 +177,7 @@ class NeuralBot {
   control(me, foe) {
     if (this.tick === 0) {
       observe(me, foe, this.memo, this.map, 0, this.measures, 0);
-      chooseAction(this.net.forward(this.map, this.measures, 1), 0, this.action);
+      playAction(this.net.forward(this.map, this.measures, 1), 0, this.action, this.heat);
     }
     const input = actionInput(this.action, this.tick);
     this.tick = (this.tick + 1) % DECISION;
@@ -219,10 +239,11 @@ class Teacher extends Bot {
       action[2] = plan.input.fire && me.cooldown <= 0 ? 1 : 0;
       return;
     }
-    const diff = angleDiff(plan.angle, me.angle), wanted = diff / (TANK.turn * STEP);
+    const pace = (game.heavy ? HEAVY.turn : TANK.turn) * STEP; // rotation en un pas
+    const diff = angleDiff(plan.angle, me.angle), wanted = diff / pace;
     let best = 3;
     TURNS.forEach((t, i) => { if (Math.abs(t - wanted) < Math.abs(TURNS[best] - wanted)) best = i; });
-    const turned = TURNS[best] * TANK.turn * STEP;
+    const turned = TURNS[best] * pace;
     const ghost = { ...me, angle: me.angle + turned, cooldown: me.cooldown - DECISION * STEP };
     action[0] = best;
     action[1] = plan.advance && Math.abs(diff) < 0.5 ? 2 : 1;

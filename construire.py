@@ -93,7 +93,7 @@ def build_page(source, target, view=None):
     for old, new in PAGES.items():
         new = "../" + new if view else new
         html = re.sub(rf'(href ?= ?")' + re.escape(old), lambda m: m.group(1) + new, html)
-    html = html.replace('href="realiste.html"', f'href="{REAL_PAGE}"')
+    html = re.sub(r'(href ?= ?")realiste\.html', lambda m: m.group(1) + REAL_PAGE, html)
     left = re.findall(r'(?:src|href)="(?!data:|#)[^"$]*\.(?:js|css)"', html)
     if left:
         raise SystemExit(f"{target} depend encore de : {left}")

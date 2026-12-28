@@ -125,7 +125,7 @@ function makeOpponent() {
   if (value !== "mon-ia" || !brain) return null;
   const net = newNet(brain.config);
   net.importWeights(brain.weights);
-  return new NeuralBot(1, net);
+  return new NeuralBot(1, net, undefined, brain.heat);
 }
 
 // Nom et description de l'adversaire choisi, ou null pour deux joueurs.
@@ -133,9 +133,10 @@ function describeOpponent() {
   const value = chosenOpponent();
   if (value !== "mon-ia" || !brain) return LEVELS[value];
   const minutes = Math.round(brain.progress.decisions * DECISION * STEP / 60);
+  const other = (brain.rules === "realiste") !== prefs.heavy ? ` Attention : elle a appris les règles ${prefs.heavy ? "arcade" : "réalistes"}, elle sera moins forte ici.` : "";
   return {
     label: "Votre IA",
-    about: `Le réseau que vous avez entraîné : ${brain.progress.rounds.toLocaleString("fr-FR")} manches, ${minutes} min de jeu vécu.`,
+    about: `Le réseau que vous avez entraîné : ${brain.progress.rounds.toLocaleString("fr-FR")} manches, ${minutes} min de jeu vécu.${other}`,
   };
 }
 

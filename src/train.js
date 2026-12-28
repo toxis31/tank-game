@@ -14,6 +14,7 @@ const OPPONENTS = {
   immobile: "Cible immobile", facile: "Bot facile", moyen: "Bot moyen",
   difficile: "Bot difficile", expert: "Bot expert", copie: "Une copie d'elle-même",
 };
+const opponentTitle = name => name === "melange" ? "Adversaires variés" : OPPONENTS[name] || name;
 
 // ---------- Réglages ----------
 const DEFAULTS = {
@@ -22,6 +23,81 @@ const DEFAULTS = {
   rewards: { hit: 1, hurt: 0.5, win: 1, aim: 1, approach: 1, waste: 0, bonus: 0.3 },
   network: { layers: 2, filters: 8, kernel: 3, neurons: 64 },
 };
+
+// ---------- Mode automatique ----------
+// La recette est dans auto.js ; ici, le bouton et l'avancement.
+let pilot = null;            // null, ou dernier état reçu de l'entraîneur
+let autoRules = "arcade";
+// Chiffres mesurés (tests/auto_mesure.py et champion.py), en manches gagnées.
+const AUTO_ABOUT = {
+  arcade: "Environ 30 min. Mesuré : 9 manches sur 10 gagnées contre le bot expert, toutes contre le facile et le moyen.",
+  realiste: "Pour la conduite réaliste et les grands terrains. Plus long, et moins fort : environ 4 manches sur 10 contre le bot expert.",
+};
+const AUTO_STEPS = [
+  ["imitation", "Elle imite le bot expert"], ["expert", "Elle affronte l'expert et apprend seule"],
+  ["finitions", "Elle se perfectionne, adversaires variés"], ["fini", "Bilan contre chaque bot"],
+];
+
+function buildAuto() {
+  const box = document.createElement("section");
+  box.id = "section-auto";
+  box.innerHTML = `<h2>Mode automatique</h2>
+    <p class="about">Entraîne une IA très forte sans rien régler. Elle passe des examens et seule sa meilleure version est gardée.</p>
+    <div class="choice" role="radiogroup" aria-label="Règles apprises">${[["arcade", "Règles arcade"], ["realiste", "Règles réalistes"]].map(([key, text]) =>
+      `<label><input type="radio" name="auto-rules" value="${key}"${key === autoRules ? " checked" : ""}><span>${text}</span></label>`).join("")}</div>
+    <p class="about" id="auto-about"></p>
+    <button type="button" id="auto-run"></button>
+    <ol id="auto-steps"></ol><progress id="auto-part" max="1"></progress><p id="auto-score"></p>`;
+  $("settings").append(box);
+  box.addEventListener("change", e => {
+    if (e.target.name !== "auto-rules") return;
+    autoRules = e.target.value;
+    if (pilot) launchAuto();
+    else showAuto();
+  });
+  $("auto-run").addEventListener("click", () => { if (pilot) leaveAuto(); else { launchAuto(); setRunning(true); } });
+  showAuto();
+}
+
+function launchAuto(saved = null) {
+  pilot = saved || { rules: autoRules, stage: "debut", exams: [], best: null, final: null };
+  worker.postMessage({ type: "auto", on: true, rules: autoRules, saved });
+  showAuto();
+}
+
+function leaveAuto() {
+  pilot = null;
+  worker.postMessage({ type: "auto", on: false, settings: { ...settings, network: netInfo.config } });
+  if (running) setRunning(false);
+  else save("pause");
+  if (!stats && brain) { // rien de nouveau à demander à l'entraîneur
+    brain.auto = null;
+    localStorage.setItem(BRAIN_KEY, JSON.stringify(brain));
+  }
+  say("Mode automatique arrêté. Vos réglages reprennent la main, avec la meilleure version de l'IA.", 8000);
+  showAuto();
+}
+
+function showAuto() {
+  $("auto-about").textContent = AUTO_ABOUT[autoRules].replace(/ ([:;?!%])/g, "\u00a0$1");
+  $("settings").classList.toggle("auto", !!pilot);
+  document.querySelectorAll("#settings > section:not(#section-auto)").forEach(s => { s.inert = !!pilot; });
+  $("auto-run").textContent = pilot ? "Quitter le mode automatique" : "Lancer le mode automatique";
+  $("auto-run").setAttribute("aria-pressed", !!pilot);
+  $("auto-steps").hidden = $("auto-score").hidden = !pilot;
+  $("auto-part").hidden = !pilot || !pilot.part || pilot.stage === "fini";
+  if (!pilot) return;
+  const at = AUTO_STEPS.findIndex(([key]) => key === pilot.stage);
+  $("auto-steps").innerHTML = AUTO_STEPS.map(([key, text], i) =>
+    `<li class="${i < at || pilot.stage === "fini" ? "done" : i === at ? "now" : ""}">${text}</li>`).join("");
+  $("auto-part").value = pilot.part || 0;
+  const lines = [];
+  if (pilot.examining) lines.push("Examen en cours…");
+  if (pilot.best) lines.push(`Meilleur examen contre l'expert : ${percent(pilot.best.score)} de victoires.`);
+  if (pilot.exams.length > 1) lines.push(`Derniers examens : ${pilot.exams.slice(-5).map(e => percent(e.score)).join(", ")}.`);
+  if (pilot.final) lines.push(`Bilan : ${Object.entries(pilot.final).map(([name, score]) => `${name} ${percent(score)}`).join(", ")}.`);
+  $("auto-score").textContent = lines.join("\n").replace(/ ([:;?!%])/g, "\u00a0$1") || "Le premier examen arrive après l'imitation.";
+}
 
 // ---------- Styles de jeu ----------
 // Les chiffres sont des mesures (tests/styles.py) : moyenne de 3 IA par style, 300 000 décisions
@@ -150,6 +226,7 @@ function loadSaved() {
     brain = saved;
     history = saved.history || [];
     marks = saved.marks || [];
+    if (saved.rules) autoRules = saved.rules;
     // Les réglages manquants gardent leur valeur par défaut.
     const old = saved.settings || {};
     settings = { ...settings, ...old,
@@ -158,6 +235,7 @@ function loadSaved() {
 }
 
 function buildSettings() {
+  buildAuto();
   buildStyles();
   for (const section of SECTIONS) {
     const box = document.createElement("section");
@@ -268,6 +346,8 @@ function restart() {
   stats = null;
   history = [];
   marks = [];
+  pilot = null;
+  showAuto();
   frames.length = 0;
   $("play").disabled = true;
   worker.postMessage({ type: "reset", settings });
@@ -289,8 +369,16 @@ worker.onmessage = ({ data: message }) => {
       break;
     case "stats":
       stats = message;
+      if (pilot && message.auto) { pilot = message.auto; showAuto(); }
       remember(message);
       showStats();
+      break;
+    case "auto":
+      if (pilot) { pilot = message.auto; showAuto(); }
+      break;
+    case "finished":
+      setRunning(false);
+      say(`Entraînement terminé : ${percent(pilot.final.expert)} de victoires contre l'expert. Affrontez-la, ou cliquez sur « Entraîner » pour continuer.`, 1e9);
       break;
     case "promotion":
       say(`Niveau supérieur : elle affronte maintenant ${opponentLabel(message.opponent)}.`, 8000);
@@ -307,12 +395,13 @@ worker.onmessage = ({ data: message }) => {
 
 const LABELS = {
   immobile: "la cible immobile", facile: "le bot facile", moyen: "le bot moyen",
-  difficile: "le bot difficile", expert: "le bot expert", copie: "sa copie",
+  difficile: "le bot difficile", expert: "le bot expert", copie: "sa copie", melange: "des adversaires variés",
 };
 const opponentLabel = name => LABELS[name] || name;
 
 function setRunning(on) {
   running = on;
+  if (on) quietUntil = 0; // le dernier message n'est plus d'actualité
   $("run").textContent = on ? "Pause" : "Entraîner";
   $("hint").hidden = on || frames.length > 0 || !!shown;
   worker.postMessage({ type: "run", on });
@@ -336,7 +425,10 @@ function store({ brain: fresh }) {
 setInterval(() => { if (running) save("auto"); }, 15000);
 
 function challenge() {
-  const go = () => { location.href = "index.html?adversaire=mon-ia"; };
+  const go = () => {
+    if (brain && brain.rules === "realiste") location.href = "realiste.html?adversaire=mon-ia";
+    else location.href = "index.html?adversaire=mon-ia";
+  };
   setRunning(false);
   if (stats) afterSave = go; // attend la sauvegarde demandée par la pause
   else go();
@@ -406,14 +498,15 @@ function blend(index) {
 }
 
 const CAPTION = 17, GAP = 8;
+const FRAME_W = W, FRAME_H = H; // cadre d'une arène ; un plus grand terrain y est réduit
 function arenaLayout(count, w, h) {
   let best = null;
   for (let cols = 1; cols <= count; cols++) { // la disposition qui donne les plus grandes arènes
     const rows = Math.ceil(count / cols);
-    const k = Math.min((w - GAP * (cols - 1)) / cols / W, ((h - GAP * (rows - 1)) / rows - CAPTION) / H);
+    const k = Math.min((w - GAP * (cols - 1)) / cols / FRAME_W, ((h - GAP * (rows - 1)) / rows - CAPTION) / FRAME_H);
     if (!best || k > best.k) best = { cols, rows, k };
   }
-  const cellW = best.k * W + GAP, cellH = best.k * H + CAPTION + GAP;
+  const cellW = best.k * FRAME_W + GAP, cellH = best.k * FRAME_H + CAPTION + GAP;
   const left = (w - (cellW * best.cols - GAP)) / 2;
   return { ...best, at: i => ({ x: left + (i % best.cols) * cellW, y: Math.floor(i / best.cols) * cellH }) };
 }
@@ -424,20 +517,23 @@ function drawArenas() {
   const layout = arenaLayout(shown.arenas.length, w, h), k = layout.k, now = performance.now();
   shown.arenas.forEach((_, i) => {
     const arena = blend(i), { x, y } = layout.at(i);
+    setSize(arena.cols, arena.grid.length / arena.cols);
+    const fit = k * Math.min(FRAME_W / W, FRAME_H / H);
     g.font = '12px "Segoe UI", system-ui, sans-serif';
     g.textBaseline = "middle";
     g.textAlign = "left";
     g.fillStyle = "#b3b19c";
     g.fillText(arena.taught ? "Le prof montre" : `Arène ${i + 1}`, x, y + CAPTION / 2);
     g.textAlign = "right";
-    g.fillText(`${arena.wins} – ${arena.losses}`, x + W * k, y + CAPTION / 2);
+    g.fillText(`${arena.wins} – ${arena.losses}`, x + FRAME_W * k, y + CAPTION / 2);
 
     g.save();
     g.translate(x, y + CAPTION);
     g.beginPath();
-    g.rect(0, 0, W * k, H * k);
+    g.rect(0, 0, FRAME_W * k, FRAME_H * k);
     g.clip();
-    g.scale(k, k);
+    g.translate((FRAME_W * k - W * fit) / 2, (FRAME_H * k - H * fit) / 2);
+    g.scale(fit, fit);
     paintArena(g, arena);
     g.restore();
 
@@ -446,11 +542,11 @@ function drawArenas() {
       const color = { win: "#4f9a4a", loss: "#c2452d", draw: "#8d8a75" }[flash.result];
       g.strokeStyle = color;
       g.lineWidth = 4;
-      g.strokeRect(x + 2, y + CAPTION + 2, W * k - 4, H * k - 4);
+      g.strokeRect(x + 2, y + CAPTION + 2, FRAME_W * k - 4, FRAME_H * k - 4);
       const text = { win: "Gagné", loss: "Perdu", draw: "Nul" }[flash.result];
       g.font = '600 14px "Segoe UI", system-ui, sans-serif';
       g.textAlign = "center";
-      const tw = g.measureText(text).width + 18, cx = x + W * k / 2, cy = y + CAPTION + H * k / 2;
+      const tw = g.measureText(text).width + 18, cx = x + FRAME_W * k / 2, cy = y + CAPTION + FRAME_H * k / 2;
       g.fillStyle = color;
       g.fillRect(cx - tw / 2, cy - 13, tw, 26);
       g.fillStyle = "#fff";
@@ -458,7 +554,7 @@ function drawArenas() {
     } else if (i === focus) {
       g.strokeStyle = "#e0a526";
       g.lineWidth = 2;
-      g.strokeRect(x + 1, y + CAPTION + 1, W * k - 2, H * k - 2);
+      g.strokeRect(x + 1, y + CAPTION + 1, FRAME_W * k - 2, FRAME_H * k - 2);
     }
   });
 }
@@ -470,6 +566,7 @@ const staged = { hp: [], serial: -1 };
 function drawFollowed(seconds) {
   const arena = blend(focus);
   if (!arena) return;
+  setSize(arena.cols, arena.grid.length / arena.cols);
   const particles = game.particles;
   Object.assign(game, {
     state: "play", paused: true, bots: [null, true], shake: 0,
@@ -502,7 +599,7 @@ $("arenas").addEventListener("click", e => {
   const px = e.clientX - box.left, py = e.clientY - box.top;
   const hit = shown.arenas.findIndex((_, i) => {
     const { x, y } = layout.at(i);
-    return px >= x && px <= x + W * layout.k && py >= y && py <= y + CAPTION + H * layout.k;
+    return px >= x && px <= x + FRAME_W * layout.k && py >= y && py <= y + CAPTION + FRAME_H * layout.k;
   });
   if (hit < 0) return;
   focus = hit;
@@ -648,7 +745,7 @@ for (const id of ["chart-win", "chart-reward"]) {
 // ---------- Chiffres et conseils ----------
 function showStats() {
   const s = stats || (brain && { ...brain.progress, ...brain });
-  $("stat-opponent").textContent = s ? (OPPONENTS[s.opponent] || s.opponent) : "–";
+  $("stat-opponent").textContent = s ? opponentTitle(s.opponent) : "–";
   $("stat-win").textContent = s && s.measured >= 5 ? percent(s.winRate) : "–";
   $("stat-rounds").textContent = s ? s.rounds.toLocaleString("fr-FR") : "0";
   $("stat-time").textContent = gameTime(s ? s.decisions : 0);
@@ -663,6 +760,12 @@ function say(text, duration = 0) {
 
 // Conseil selon l'état de l'apprentissage
 function advice(s) {
+  if (pilot) {
+    if (pilot.examining) return "Examen : elle joue des manches qui ne servent qu'à la mesurer.";
+    return { imitation: "Mode automatique : elle observe le bot expert et copie ses gestes.",
+      expert: "Mode automatique : elle affronte l'expert et retient ce qui rapporte." }[pilot.stage] ||
+      "Mode automatique : elle se perfectionne contre l'expert, ses copies et d'autres bots.";
+  }
   const steady = s.measured >= 60, imitating = s.method === "imitation";
   if (!steady) return imitating ? "Elle observe le professeur et copie ses gestes." : "Elle essaie des actions au hasard et retient ce qui rapporte.";
   if (imitating && s.decisions > 300000) return "Conseil : elle connaît les gestes de base. Choisissez maintenant un style de jeu : elle apprendra seule.";
@@ -716,5 +819,6 @@ if (brain) {
 }
 worker.postMessage({ type: "start", settings, brain });
 buildSettings();
+if (brain && brain.auto) launchAuto(brain.auto); // reprend le mode automatique où il en était
 showStats();
 requestAnimationFrame(frame);

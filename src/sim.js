@@ -112,12 +112,23 @@ function buildGrid(half) {
 // Charge la carte de la manche ; game.maps remplace la liste par défaut.
 function loadMap() {
   const maps = game.maps || MAPS, half = maps[game.round % maps.length];
-  COLS = half[0].length * 2;
-  ROWS = half.length;
+  setSize(half[0].length * 2, half.length);
+  game.grid = buildGrid(half);
+}
+
+function setSize(cols, rows) {
+  if (cols === COLS && rows === ROWS) return;
+  COLS = cols;
+  ROWS = rows;
   W = COLS * CELL;
   H = ROWS * CELL;
   BONUS.max = Math.min(BONUS.most, 1 + Math.ceil(COLS * ROWS / 300)); // 2 sur une petite carte
-  game.grid = buildGrid(half);
+}
+
+// Passe d'une partie à une autre, dont le terrain n'a pas forcément la même taille (entraînement).
+function enterGame(other) {
+  game = other;
+  if (game.grid.length) setSize(game.grid[0].length, game.grid.length);
 }
 
 function makeTank(id) {

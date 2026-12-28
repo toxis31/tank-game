@@ -74,6 +74,20 @@
 .settings button:hover { background: #5b6254; }
 .settings button.ready { background: var(--rapid); color: var(--ink); }
 
+/* Mode automatique */
+.settings #auto-run { background: var(--rapid); color: var(--ink); font-weight: 600; }
+.settings #auto-run:hover { filter: brightness(1.1); }
+.settings #auto-run[aria-pressed="true"] { background: #4a5044; color: var(--text); font-weight: 400; }
+#section-auto progress { display: block; width: 100%; height: 8px; margin: 6px 0; accent-color: var(--rapid); }
+#section-auto progress[hidden] { display: none; }
+#section-auto ol { margin: 12px 0 0; padding: 0; list-style: none; font-size: 15px; color: var(--muted); }
+#section-auto li { padding: 3px 0; }
+#section-auto li.done { color: var(--text); }
+#section-auto li.done::before { content: "✓ "; }
+#section-auto li.now { color: var(--text); font-weight: 600; }
+#auto-score { margin-top: 10px; font-size: 14px; line-height: 1.4; white-space: pre-line; }
+.settings.auto section:not(#section-auto) { opacity: 0.35; }
+
 .styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 8px; }
 .settings .styles button { margin: 0; padding: 9px 6px; font-size: 15px; }
 .styles button:first-child { grid-column: 1 / -1; }

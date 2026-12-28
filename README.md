@@ -23,7 +23,7 @@ Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucun
 | Fichier | Contenu |
 |---|---|
 | `Tank.html` | Le jeu : à deux sur le même écran, contre un bot (4 niveaux) ou contre votre IA |
-| `Entrainement.html` | 16 arènes où un réseau apprend à jouer, réglages modifiables en direct |
+| `Entrainement.html` | 16 arènes où un réseau apprend à jouer, réglages modifiables en direct. Le mode automatique entraîne seul une IA qui gagne 9 manches sur 10 contre le bot expert (environ 30 min, règles arcade) |
 | `version-realiste/Tank-realiste.html` | Le même jeu avec des graphismes, une conduite, des tirs et des bruitages réalistes |
 | `Cours.html` | Les paramètres d'un réseau, un par un, et leur effet sur la façon de jouer : taille, entraînement, quantification, puce et roofline, style de jeu |
 
@@ -42,6 +42,7 @@ src/                                       le code
   nn.c                                     calculs du réseau de neurones, en C
   nn-wasm.js                               nn.c compilé en WebAssembly (fichier produit)
   noyau.js, layers.js, net.js              couches du réseau, qui appellent le C
+  auto.js                                  recette du mode automatique
   trainer.js, cours-worker.js              entraînements, en arrière-plan
   view3d.js, hud.js, arena2d.js            affichage
   touch.js                                 commandes tactiles

@@ -3,7 +3,7 @@
 // Entraînement, dans un « worker » : il tourne à fond sans bloquer la page.
 // Plusieurs arènes jouent en parallèle avec le même réseau, puis celui-ci est
 // corrigé à partir de ce qu'elles ont vécu, et ainsi de suite.
-importScripts("sim.js", "bot.js", "nn-wasm.js", "noyau.js", "layers.js", "net.js", "agent.js");
+importScripts("sim.js", "cartes.js", "bot.js", "nn-wasm.js", "noyau.js", "layers.js", "net.js", "agent.js", "conduite.js", "auto.js");
 
 // La simulation se passe ici d'affichage et de son.
 self.sound = self.updateHud = self.stampTracks = self.clearTracks = () => {};
@@ -25,6 +25,8 @@ let running = false, generation = 0, focus = 0, step = 0;
 let progress = null;
 let memory = null;
 let wake = () => {};
+let auto = null;              // mode automatique en cours, voir auto.js
+let heat = 1, rules = "arcade"; // comment ce réseau joue le mieux, et avec quelles règles il a appris
 // L'IA joue bien plus vite que ce qu'on peut suivre : on n'envoie que des extraits.
 let filmWanted = true, clipLeft = 0, clip = 0;
 
@@ -55,18 +57,23 @@ function opponentName() {
 
 function makeOpponent(name, id) {
   if (name === "immobile") return IDLE;
+  if (name === "melange") { // surtout l'expert ; le reste évite qu'elle n'apprenne qu'un seul style
+    const draw = Math.random();
+    name = draw < 0.6 ? "expert" : draw < 0.85 ? "copie" : draw < 0.95 ? "difficile" : "moyen";
+  }
   if (name === "copie") return new NeuralBot(id, rival);
   return new Bot(id, name);
 }
 
 function newRound(arena) {
   game = arena.game;
+  prepareGame();
   arena.opponent = opponentName();
   // Le réseau joue des deux côtés du terrain, comme dans le vrai jeu.
   arena.side = arena.teacher.id = Math.random() < 0.5 ? 0 : 1;
   const opponent = makeOpponent(arena.opponent, 1 - arena.side);
   game.bots = arena.side ? [opponent, arena.pilot] : [arena.pilot, opponent];
-  game.round = Math.floor(Math.random() * MAPS.length);
+  game.round = Math.floor(Math.random() * game.maps.length);
   startRound();
   game.state = "play";
   // Une manche sur deux garde le départ normal : c'est celui des vraies parties.
@@ -79,6 +86,16 @@ function newRound(arena) {
   // ainsi de belles manches, mais aussi les situations où ses erreurs le mènent.
   arena.taught = settings.method === "imitation" && arena.index % 3 === 0;
 }
+
+// Règles et terrains de la partie en cours, selon les réglages.
+function prepareGame() {
+  if (!!settings.heavy !== (SHELL.speed === HEAVY_SHELL.speed)) setHeavy(!!settings.heavy);
+  game.heavy = !!settings.heavy;
+  game.maps = settings.field && settings.field in FIELDS ? FIELDS[settings.field].maps : MAPS;
+}
+
+// Sur un grand terrain, avec un canon lent à recharger, une manche dure plus longtemps.
+const roundLimit = () => settings.heavy ? 2 * ROUND_LIMIT : ROUND_LIMIT;
 
 function scatterTanks() {
   const [a, b] = game.tanks;
@@ -97,7 +114,7 @@ const duo = arena => [arena.game.tanks[arena.side], arena.game.tanks[1 - arena.s
 
 // Joue une décision et renvoie sa récompense.
 function playDecision(arena) {
-  game = arena.game;
+  enterGame(arena.game);
   const [me, foe] = duo(arena), reward = settings.rewards;
   const before = { x: me.x, y: me.y, hits: me.hits, taken: me.taken, shots: me.shots, pickups: me.pickups };
   const { clear, off, route } = arena.seen;
@@ -118,7 +135,7 @@ function playDecision(arena) {
 
   arena.result = null;
   if (game.state !== "play") arena.result = me.hp > 0 ? "win" : foe.hp > 0 ? "loss" : "draw";
-  else if (arena.age >= ROUND_LIMIT) arena.result = "draw";
+  else if (arena.age >= roundLimit()) arena.result = "draw";
   if (arena.result === "win") gain += reward.win;
   if (arena.result === "loss") gain -= reward.win;
   arena.total += gain;
@@ -150,6 +167,7 @@ const average = list => list.length ? list.reduce((a, b) => a + b, 0) / list.len
 function snapshot(arena) {
   const { grid, shells, bonuses } = arena.game;
   return {
+    cols: grid[0].length,
     serial: `${clip}/${arena.serial}`, result: arena.result, taught: arena.taught, wins: arena.wins, losses: arena.losses,
     grid: grid.map(row => row.join("")).join(""),
     // À l'écran, le réseau est toujours le tank bleu-vert (numéro 0).
@@ -157,7 +175,7 @@ function snapshot(arena) {
       ({ id, x, y, angle, turret, hp, shield, recoil, cooldown, rapid, safe, hurt, hitMark })),
     shells: shells.map(s => {
       if (!arena.ids.has(s)) arena.ids.set(s, arena.nextId++);
-      return { id: arena.ids.get(s), owner: s.owner === arena.side ? 0 : 1, x: s.x, y: s.y, vx: s.vx, vy: s.vy, bounced: s.bounced };
+      return { id: arena.ids.get(s), owner: s.owner === arena.side ? 0 : 1, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, bounced: s.bounced };
     }),
     bonuses: bonuses.map(b => ({ ...b })),
   };
@@ -180,7 +198,7 @@ function makeData(count) {
 function lookAround(data, t) {
   const count = arenas.length;
   arenas.forEach((arena, i) => {
-    game = arena.game;
+    enterGame(arena.game);
     const n = t * count + i;
     arena.seen = observe(...duo(arena), arena.memo,
       data.map, n * MAP_LENGTH, data.measures, n * MEASURES);
@@ -193,6 +211,7 @@ function lookAround(data, t) {
 
 async function iterate() {
   const mine = generation, started = performance.now();
+  if (!auto) { heat = 1; rules = "arcade"; }
   const imitation = settings.method === "imitation";
   while (arenas.length < settings.arenas) arenas.push(makeArena(arenas.length));
   arenas.length = settings.arenas;
@@ -221,7 +240,7 @@ async function iterate() {
       data.logp[n] = chooseAction(out, i * NET_OUTPUTS, arena.action);
       data.value[n] = out[i * NET_OUTPUTS + LOGITS];
       if (imitation) {
-        game = arena.game;
+        enterGame(arena.game);
         arena.teacher.advise(...duo(arena), arena.advice);
         data.advice.set(arena.advice, n * HEADS.length);
         if (arena.taught) arena.action = [...arena.advice];
@@ -262,7 +281,7 @@ async function iterate() {
     decisions: progress.decisions, rounds: progress.rounds, updates: progress.updates,
     level: progress.level, measured: progress.results.length,
     winRate: average(progress.results), reward: average(progress.rewards),
-    speed: ROLLOUT * count * DECISION * STEP / seconds,
+    speed: ROLLOUT * count * DECISION * STEP / seconds, auto: auto && autoReport(),
   });
 }
 
@@ -280,6 +299,45 @@ function focusDetails(data, t, out) {
       data: conv.relu.y.slice(i * conv.relu.length, (i + 1) * conv.relu.length),
     } : null,
   };
+}
+
+// ---------- Examen ----------
+// Vraies manches, départs normaux, sans rien apprendre. Toutes commencent ensemble et comptent
+// toutes : ne garder que les premières finies favoriserait les victoires rapides.
+async function takeExam(name, rounds, heat, student = net) {
+  const mine = generation, score = { win: 0, loss: 0, draw: 0, rounds };
+  const tables = Array.from({ length: rounds }, (_, i) => {
+    const table = { side: i % 2, memo: {}, action: [3, 1, 0], tick: 0, age: 0, game: newGame() };
+    const pilot = { level: { label: "" }, reset() {}, control: () => actionInput(table.action, table.tick) };
+    game = table.game;
+    prepareGame();
+    const opponent = makeOpponent(name, 1 - table.side);
+    game.bots = table.side ? [opponent, pilot] : [pilot, opponent];
+    game.round = i >> 1; // chaque carte, des deux côtés
+    startRound();
+    game.state = "play";
+    return table;
+  });
+  const map = new Float32Array(rounds * MAP_LENGTH), measures = new Float32Array(rounds * MEASURES);
+  for (let left = tables; left.length;) {
+    left.forEach((table, i) => {
+      enterGame(table.game);
+      observe(...duo(table), table.memo, map, i * MAP_LENGTH, measures, i * MEASURES);
+    });
+    const out = student.forward(map.subarray(0, left.length * MAP_LENGTH), measures.subarray(0, left.length * MEASURES), left.length);
+    left.forEach((table, i) => playAction(out, i * NET_OUTPUTS, table.action, heat));
+    left = left.filter(table => {
+      enterGame(table.game);
+      for (table.tick = 0; table.tick < DECISION && game.state === "play"; table.tick++) update(STEP);
+      const [me, foe] = duo(table);
+      if (game.state === "play" && ++table.age < roundLimit()) return true;
+      score[game.state === "play" ? "draw" : me.hp > 0 ? "win" : foe.hp > 0 ? "loss" : "draw"]++;
+      return false;
+    });
+    await breathe();
+    if (mine !== generation) return null;
+  }
+  return score;
 }
 
 // ---------- Apprentissage ----------
@@ -444,13 +502,18 @@ function reset(brain) {
   memory = null;
   arenas = [];
   batchData = null;
+  auto = null;
+  heat = brain && brain.heat !== undefined ? brain.heat : 1;
+  rules = brain && brain.rules || "arcade";
   postMessage({ type: "ready", size: net.size, config: net.config, progress });
 }
 
 function exportBrain() {
   const { decisions, rounds, updates, level } = progress;
   return {
-    version: 1, config: net.config, weights: net.exportWeights(),
+    version: 1, config: net.config, heat, rules,
+    // En automatique, on garde la meilleure version mesurée, pas la dernière.
+    weights: auto && auto.best ? auto.best.weights : net.exportWeights(), auto: auto && autoSaved(),
     progress: { decisions, rounds, updates, level },
     winRate: average(progress.results), measured: progress.results.length, opponent: opponentName(),
   };
@@ -464,6 +527,7 @@ self.onmessage = ({ data: message }) => {
       loop();
       break;
     case "settings": {
+      if (auto) break; // le mode automatique choisit ses réglages lui-même
       const before = opponentName();
       if (message.settings.method !== settings.method) memory = null;
       settings = message.settings;
@@ -473,6 +537,10 @@ self.onmessage = ({ data: message }) => {
     case "reset":
       settings = message.settings;
       reset(null);
+      break;
+    case "auto":
+      if (message.on) startAuto(message.rules, message.saved);
+      else stopAuto(message.settings);
       break;
     case "run":
       running = message.on;
@@ -498,7 +566,8 @@ async function loop() {
   for (;;) {
     while (!running) await new Promise(resolve => { wake = resolve; });
     try {
-      await iterate();
+      if (auto) await autoStep();
+      else await iterate();
     } catch (error) { // ne jamais s'arrêter en silence
       running = false;
       postMessage({ type: "failure", text: error.message });

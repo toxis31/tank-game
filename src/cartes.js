@@ -3,7 +3,7 @@
 // Terrains proposés dans le menu. Comme dans sim.js, on dessine la moitié gauche ; la droite
 // est la même, tournée de 180°. Une carte peut avoir n'importe quelle taille : toutes les lignes
 // ont la même longueur, leur nombre est impair, et les cases de départ (2e colonne, ligne du
-// milieu) restent vides. L'entraînement et le cours n'utilisent que MAPS.
+// milieu) restent vides. Le cours et l'entraînement manuel n'utilisent que MAPS.
 const VILLAGE = [ // 30 x 19 : maisons de briques et rues
   "...............",
   "..bbb...bb.....",
