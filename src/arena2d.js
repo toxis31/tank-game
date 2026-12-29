@@ -85,11 +85,11 @@ function drawMind(canvas, d) {
   };
 
   // 1. Carte d'entrée, le tank au centre et tourné vers le haut
-  const cell = side / MAP_SIZE, channels = MAP_CHANNELS.length;
+  const cell = side / MAP_SIZE, channels = d.map.length / MAP_SIZE ** 2;
   g.fillStyle = "#ddd2b2";
   g.fillRect(0, 0, side, side);
   for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
-    for (let c = 0; c < channels; c++) {
+    for (let c = 0; c < MAP_COLORS.length; c++) {
       const v = d.map[i * channels + c];
       if (!v) continue;
       g.globalAlpha = 0.25 + 0.75 * v;

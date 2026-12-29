@@ -31,6 +31,11 @@ function startAuto(wanted, saved) {
   const same = saved && saved.rules === wanted;
   // Ce qui était en cours avec d'autres règles ne sert plus.
   generation++;
+  if (!same && sensesOf(net.config) !== sensesOf({ senses: wanted })) { // elle ne perçoit pas ce qu'il faut : IA neuve
+    makeNet({ ...net.config, senses: wanted });
+    progress = newProgress();
+    postMessage({ type: "ready", size: net.size, config: net.config, progress });
+  }
   arenas = [];
   batchData = null;
   heat = 0;
@@ -55,6 +60,7 @@ function stopAuto(manual) {
 function enterStage(stage, resuming = false) {
   auto.stage = stage;
   if (!resuming) {
+    if (stage === "finitions" && auto.best) net.importWeights(auto.best.weights); // on perfectionne la meilleure
     auto.from = progress.decisions;
     auto.next = progress.decisions + (stage === "imitation" ? AUTO.imitate : AUTO.every);
   }

@@ -8,6 +8,7 @@ const HEAVY = {
   forward: 130, reverse: 70, // vitesses maximales
   power: 150, brake: 280, roll: 150, // accélération, freinage, ralentissement sans accélérer
   turn: 2.1, spin: 8,        // rotation du châssis, et sa mise en route
+  botSpin: 40,               // les bots visent avec le châssis : leur rotation démarre plus vite
   turret: 1.9, turretSpin: 14, // rotation de la tourelle, et sa mise en route
   grip: 7,                   // plus petit : le char dérape davantage
   spring: 90, damping: 8,    // suspension
@@ -60,21 +61,60 @@ function fallShell(s, dt) {
   return !s.out && s.z < wallTop(s.x, s.y) ? "roof" : "fly";
 }
 
-// Équivalent de traceShot (bot.js) quand l'obus retombe.
+// Équivalent de traceShot (bot.js) quand l'obus retombe. Même calcul que stepGhostShell, déplié
+// lui aussi : les bots l'appellent des dizaines de fois par décision.
 function traceArc(me, angle, foe) {
-  const s = { x: me.x, y: me.y, vx: Math.cos(angle) * SHELL.speed, vy: Math.sin(angle) * SHELL.speed, bounces: SHELL.bounces, bounced: false };
-  liftShell(s, liftAt(dist(me, foe)));
+  const { grid } = game, lift = liftAt(dist(me, foe)), flat = Math.cos(lift) * SHELL.speed * LOOK_STEP;
+  let x = me.x, y = me.y, z = GUN_HEIGHT, vz = Math.sin(lift) * SHELL.speed;
+  let dx = Math.cos(angle) * flat, dy = Math.sin(angle) * flat, bounces = SHELL.bounces, bounced = false;
+  const graze = SHELL.graze * SHELL.speed * LOOK_STEP;
+  let col = Math.floor(x / CELL), row = Math.floor(y / CELL), roof = 0; // roof : hauteur du mur survolé
   for (;;) { // la gravité finit toujours par l'arrêter
-    const end = stepGhostShell(s);
-    if (end !== "fly") return end;
-    if (s.z > TANK_TOP) continue;
-    if (dist(s, foe) < TANK.radius) return "foe";
-    if (s.bounced && dist(s, me) < TANK.radius + SHELL.radius) return "self";
+    z += vz * LOOK_STEP - GRAVITY * LOOK_STEP * LOOK_STEP / 2;
+    vz -= GRAVITY * LOOK_STEP;
+    if (z <= 0 || z < roof) return "gone";
+    x += dx;
+    const nextCol = Math.floor(x / CELL);
+    if (nextCol !== col) {
+      const inside = nextCol >= 0 && nextCol < COLS, tile = inside ? grid[row][nextCol] : "#";
+      const top = inside ? WALL_HEIGHT[tile] : BORDER_HEIGHT;
+      if (tile === "." || z > top) {
+        if (!inside) return "gone"; // passé par-dessus l'enceinte
+        col = nextCol;
+        roof = top;
+      } else if (tile === "b") return "brick";
+      else {
+        x -= dx;
+        if (bounces-- <= 0 || Math.abs(dx) > graze) return "gone";
+        bounced = true;
+        dx = -dx;
+      }
+    }
+    y += dy;
+    const nextRow = Math.floor(y / CELL);
+    if (nextRow !== row) {
+      const inside = nextRow >= 0 && nextRow < ROWS, tile = inside ? grid[nextRow][col] : "#";
+      const top = inside ? WALL_HEIGHT[tile] : BORDER_HEIGHT;
+      if (tile === "." || z > top) {
+        if (!inside) return "gone";
+        row = nextRow;
+        roof = top;
+      } else if (tile === "b") return "brick";
+      else {
+        y -= dy;
+        if (bounces-- <= 0 || Math.abs(dy) > graze) return "gone";
+        bounced = true;
+        dy = -dy;
+      }
+    }
+    if (z > TANK_TOP) continue;
+    if (dist({ x, y }, foe) < TANK.radius) return "foe";
+    if (bounced && dist({ x, y }, me) < TANK.radius + SHELL.radius) return "self";
   }
 }
 
-// Hausse réglée toute seule : joueur 2, ou choix fait dans les réglages.
-const autoLift = t => t.id !== 0 || liftIsAuto();
+// Hausse réglée toute seule : joueur 2, ou choix fait dans les réglages (de chacun, en réseau).
+const autoLift = t => isHuman(t.id) ? game.bots[t.id].autoLift : t.id !== 0 || liftIsAuto();
 function easyLift(t) {
   const foe = game.tanks[1 - t.id], onFoe = foe.hp > 0 && Math.abs(angleDiff(Math.atan2(foe.y - t.y, foe.x - t.x), t.look)) < 0.1;
   return liftAt(onFoe ? dist(t, foe) : aimPoint(t, t.look, 0, false).d);
@@ -98,11 +138,11 @@ function setGlancing(on) {
 
 function driveHeavy(t, input, dt) {
   if (t.look === undefined) startHeavy(t);
-  const bot = !!game.bots[t.id];
+  const bot = !!game.bots[t.id] && !isHuman(t.id);
   t.deflected = Math.max(0, (t.deflected || 0) - dt);
 
-  // Châssis. Les bots visent avec lui : leur rotation démarre plus vite.
-  t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? 40 : HEAVY.spin) * dt);
+  // Châssis
+  t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? HEAVY.botSpin : HEAVY.spin) * dt);
   t.angle += t.spin * dt;
   const c = Math.cos(t.angle), s = Math.sin(t.angle);
   const ahead = t.vx * c + t.vy * s, side = (t.vy * c - t.vx * s) * Math.exp(-HEAVY.grip * dt);

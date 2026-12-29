@@ -14,15 +14,25 @@ La touche V (bouton « Vue » sur téléphone) passe de la tourelle à une vue d
 
 Le terrain se choisit dans le menu : petites arènes, village, usine ou grande plaine. Avec les tirs réalistes, l'obus retombe avec la distance : on lève la visée jusqu'à ce que le cercle, qui montre le point de chute, soit sur la cible.
 
-Sur téléphone, les pages s'adaptent : manette tactile pour le jeu (contre un bot ou votre IA), onglets pour l'entraînement.
+Sur téléphone, les pages s'adaptent : manette tactile pour le jeu (contre un bot, votre IA ou un autre joueur en réseau), onglets pour l'entraînement.
+
+## Jouer à deux sur le même réseau
+
+Chacun sur son appareil, PC ou téléphone, reliés à la même box ou au même Wi-Fi. Deux joueurs par partie.
+
+**Depuis la page en ligne, rien à installer.** Dans le menu, choisissez l'adversaire « En réseau », puis « Créer une partie » : un code et un QR code s'affichent. L'autre joueur scanne le QR code, ou choisit lui aussi « En réseau » et tape le code. Celui qui crée la partie choisit le terrain et les règles.
+
+Il faut Internet pour se trouver : le service public PeerJS met les deux appareils en relation, et voit pour cela le code de la partie et leurs adresses techniques sur le réseau. La partie elle-même passe ensuite directement par le Wi-Fi, d'un appareil à l'autre. Certains Wi-Fi publics ou « invités » isolent les appareils entre eux : dans ce cas, la connexion échoue.
+
+**Sans Internet, depuis un PC avec Python 3.** Téléchargez le dossier, puis double-cliquez sur `jouer-en-reseau.bat`. Si Windows demande une autorisation, acceptez pour les réseaux privés (ou publics, si votre Wi-Fi est réglé sur « Public »). Le jeu s'ouvre sur le PC, et une adresse du type `http://192.168.1.23:8123` s'affiche : l'autre joueur l'ouvre sur son PC ou son téléphone. Aucun service extérieur n'est utilisé. Le premier arrivé choisit le terrain et les règles. Laissez la fenêtre ouverte pendant la partie.
 
 ## Lancer sur son PC
 
-Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucune installation, aucune connexion : chaque fichier contient tout ce qu'il lui faut.
+Téléchargez le dossier, puis double-cliquez sur une page. Aucun serveur, aucune installation, aucune connexion (sauf pour jouer en réseau) : chaque fichier contient tout ce qu'il lui faut.
 
 | Fichier | Contenu |
 |---|---|
-| `Tank.html` | Le jeu : à deux sur le même écran, contre un bot (4 niveaux) ou contre votre IA |
+| `Tank.html` | Le jeu : à deux sur le même écran ou en réseau, contre un bot (4 niveaux) ou contre votre IA |
 | `Entrainement.html` | 16 arènes où un réseau apprend à jouer, réglages modifiables en direct. Le mode automatique entraîne seul une IA qui gagne 9 manches sur 10 contre le bot expert (environ 30 min, règles arcade) |
 | `version-realiste/Tank-realiste.html` | Le même jeu avec des graphismes, une conduite, des tirs et des bruitages réalistes |
 | `Cours.html` | Les paramètres d'un réseau, un par un, et leur effet sur la façon de jouer : taille, entraînement, quantification, puce et roofline, style de jeu |
@@ -35,6 +45,7 @@ Il faut un navigateur récent (Edge, Chrome ou Firefox). Votre IA et vos essais 
 Tank.html, Entrainement.html, Cours.html   pages prêtes à l'emploi, produites par construire.py
 index.html, .nojekyll                      entrée du site en ligne (GitHub Pages)
 construire.py                              assemble ces pages à partir de src
+jouer-en-reseau.bat, reseau.py             partie en réseau sans Internet, servie par un PC
 src/                                       le code
   sim.js, bot.js                           règles du jeu, bots
   cartes.js                                grands terrains, dessinés en texte : on peut en ajouter
@@ -46,6 +57,8 @@ src/                                       le code
   trainer.js, cours-worker.js              entraînements, en arrière-plan
   view3d.js, hud.js, arena2d.js            affichage
   touch.js                                 commandes tactiles
+  reseau.js                                partie en réseau, vue du jeu
+  liaison.js, qr.js                        liaison directe entre deux appareils, QR code d'invitation
 version-python/                            version d'origine, tout en JavaScript, servie par Python
 ```
 

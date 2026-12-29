@@ -45,8 +45,11 @@
             <label><input type="radio" name="opponent" value="moyen"><span>Moyen</span></label>
             <label><input type="radio" name="opponent" value="difficile"><span>Difficile</span></label>
             <label><input type="radio" name="opponent" value="expert"><span>Expert</span></label>
+            <label title="Deux appareils sur le même réseau"><input type="radio" name="opponent" value="reseau" id="online"><span>En réseau</span></label>
             <label title="Entraînez d'abord une IA"><input type="radio" name="opponent" value="mon-ia" id="my-ai" disabled><span>Votre IA</span></label>
           </fieldset>
+          <label class="join" id="join" hidden>Vous avez reçu un code&nbsp;? <input type="text" id="join-code" maxlength="8" size="7" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+          <div class="invite" id="invite" hidden><strong id="invite-code"></strong><canvas id="invite-qr" role="img" aria-label="Lien d'invitation à scanner"></canvas></div>
           <label class="field-choice" id="field-choice">Terrain <select id="field"></select></label>
           <div class="controls" id="controls">
             <div class="p1">
@@ -133,6 +136,9 @@
   <script src="arena2d.js"></script>
   <script src="reglages.js"></script>
   <script src="hud.js"></script>
+  <script src="qr.js"></script>
+  <script src="liaison.js"></script>
+  <script src="reseau.js"></script>
   <script src="game.js"></script>
   <script src="touch.js"></script>
   <script type="module" src="view3d.js"></script>

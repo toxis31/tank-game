@@ -20,6 +20,7 @@ const PROMOTE_ROUNDS = 60, PROMOTE_RATE = 0.75;
 
 let settings = null;          // réglages reçus de la page
 let net = null, rival = null; // rival : copie figée du réseau, pour jouer contre soi-même
+let senses = SENSES.arcade;   // ce que ce réseau perçoit
 let arenas = [];
 let running = false, generation = 0, focus = 0, step = 0;
 let progress = null;
@@ -40,12 +41,12 @@ function newProgress() {
 function makeArena(index) {
   const arena = {
     index, game: newGame(), side: 0, memo: {}, action: [3, 1, 0], tick: 0,
-    advice: [3, 1, 0], teacher: new Teacher(0), taught: false,
+    advice: [3, 1, 0], teacher: new Teacher(0, senses), taught: false,
     age: 0, wins: 0, losses: 0, total: 0, seen: null, serial: 0, ids: new WeakMap(), nextId: 1,
   };
   arena.pilot = {
     level: { label: "" }, reset() {},
-    control: () => actionInput(arena.action, arena.tick),
+    control: me => actionInput(arena.action, arena.tick, senses, me),
   };
   newRound(arena);
   return arena;
@@ -187,7 +188,7 @@ function makeData(count) {
   const n = count * ROLLOUT;
   return {
     count,
-    map: new Float32Array(n * MAP_LENGTH), measures: new Float32Array(n * MEASURES),
+    map: new Float32Array(n * senses.map), measures: new Float32Array(n * senses.measures),
     actions: new Uint8Array(n * HEADS.length), advice: new Uint8Array(n * HEADS.length),
     logp: new Float32Array(n), value: new Float32Array(n + count),
     reward: new Float32Array(n), done: new Uint8Array(n),
@@ -201,12 +202,12 @@ function lookAround(data, t) {
     enterGame(arena.game);
     const n = t * count + i;
     arena.seen = observe(...duo(arena), arena.memo,
-      data.map, n * MAP_LENGTH, data.measures, n * MEASURES);
+      data.map, n * senses.map, data.measures, n * senses.measures, senses);
   });
   const from = t * count;
   return net.forward(
-    data.map.subarray(from * MAP_LENGTH, (from + count) * MAP_LENGTH),
-    data.measures.subarray(from * MEASURES, (from + count) * MEASURES), count);
+    data.map.subarray(from * senses.map, (from + count) * senses.map),
+    data.measures.subarray(from * senses.measures, (from + count) * senses.measures), count);
 }
 
 async function iterate() {
@@ -287,13 +288,13 @@ async function iterate() {
 
 // Ce que perçoit l'arène suivie : carte d'entrée, filtres, probabilités.
 function focusDetails(data, t, out) {
-  const i = Math.min(focus, arenas.length - 1), from = (t * arenas.length + i) * MAP_LENGTH;
+  const i = Math.min(focus, arenas.length - 1), from = (t * arenas.length + i) * senses.map;
   const conv = net.convs[0], at = i * NET_OUTPUTS;
   const probabilities = [];
   HEADS.reduce((h, n) => { probabilities.push([...softmax(out, at + h, n)]); return h + n; }, 0);
   return {
     arena: i, probabilities, value: out[at + LOGITS],
-    map: data.map.slice(from, from + MAP_LENGTH),
+    map: data.map.slice(from, from + senses.map),
     filters: conv ? {
       size: conv.size, count: conv.count,
       data: conv.relu.y.slice(i * conv.relu.length, (i + 1) * conv.relu.length),
@@ -308,7 +309,7 @@ async function takeExam(name, rounds, heat, student = net) {
   const mine = generation, score = { win: 0, loss: 0, draw: 0, rounds };
   const tables = Array.from({ length: rounds }, (_, i) => {
     const table = { side: i % 2, memo: {}, action: [3, 1, 0], tick: 0, age: 0, game: newGame() };
-    const pilot = { level: { label: "" }, reset() {}, control: () => actionInput(table.action, table.tick) };
+    const pilot = { level: { label: "" }, reset() {}, control: me => actionInput(table.action, table.tick, senses, me) };
     game = table.game;
     prepareGame();
     const opponent = makeOpponent(name, 1 - table.side);
@@ -318,13 +319,13 @@ async function takeExam(name, rounds, heat, student = net) {
     game.state = "play";
     return table;
   });
-  const map = new Float32Array(rounds * MAP_LENGTH), measures = new Float32Array(rounds * MEASURES);
+  const map = new Float32Array(rounds * senses.map), measures = new Float32Array(rounds * senses.measures);
   for (let left = tables; left.length;) {
     left.forEach((table, i) => {
       enterGame(table.game);
-      observe(...duo(table), table.memo, map, i * MAP_LENGTH, measures, i * MEASURES);
+      observe(...duo(table), table.memo, map, i * senses.map, measures, i * senses.measures, senses);
     });
-    const out = student.forward(map.subarray(0, left.length * MAP_LENGTH), measures.subarray(0, left.length * MEASURES), left.length);
+    const out = student.forward(map.subarray(0, left.length * senses.map), measures.subarray(0, left.length * senses.measures), left.length);
     left.forEach((table, i) => playAction(out, i * NET_OUTPUTS, table.action, heat));
     left = left.filter(table => {
       enterGame(table.game);
@@ -343,12 +344,12 @@ async function takeExam(name, rounds, heat, student = net) {
 // ---------- Apprentissage ----------
 const trainBuffers = {};
 function gather(source, order, from, size) {
-  const map = trainBuffers.map = grow(trainBuffers.map, size * MAP_LENGTH);
-  const measures = trainBuffers.measures = grow(trainBuffers.measures, size * MEASURES);
+  const map = trainBuffers.map = grow(trainBuffers.map, size * senses.map);
+  const measures = trainBuffers.measures = grow(trainBuffers.measures, size * senses.measures);
   for (let b = 0; b < size; b++) {
     const n = order[from + b];
-    map.set(source.map.subarray(n * MAP_LENGTH, (n + 1) * MAP_LENGTH), b * MAP_LENGTH);
-    measures.set(source.measures.subarray(n * MEASURES, (n + 1) * MEASURES), b * MEASURES);
+    map.set(source.map.subarray(n * senses.map, (n + 1) * senses.map), b * senses.map);
+    measures.set(source.measures.subarray(n * senses.measures, (n + 1) * senses.measures), b * senses.measures);
   }
   const grad = trainBuffers.grad = grow(trainBuffers.grad, size * NET_OUTPUTS);
   return { out: net.forward(map, measures, size), grad };
@@ -423,7 +424,7 @@ async function learnFromTeacher(data, mine) {
   if (!memory) {
     memory = {
       size: 0, next: 0,
-      map: new Float32Array(MEMORY * MAP_LENGTH), measures: new Float32Array(MEMORY * MEASURES),
+      map: new Float32Array(MEMORY * senses.map), measures: new Float32Array(MEMORY * senses.measures),
       advice: new Uint8Array(MEMORY * HEADS.length), returns: new Float32Array(MEMORY),
     };
   }
@@ -431,7 +432,7 @@ async function learnFromTeacher(data, mine) {
   const bank = memory;
   for (let n = 0; n < fresh; n++) {
     const to = bank.next;
-    for (const [name, length] of [["map", MAP_LENGTH], ["measures", MEASURES], ["advice", HEADS.length]]) {
+    for (const [name, length] of [["map", senses.map], ["measures", senses.measures], ["advice", HEADS.length]]) {
       bank[name].set(data[name].subarray(n * length, (n + 1) * length), to * length);
     }
     bank.returns[to] = data.returns[n];
@@ -487,12 +488,17 @@ async function breathe(delay = 0) {
   while (!running) await new Promise(resolve => { wake = resolve; });
 }
 
+function makeNet(config) {
+  net = newNet(config);
+  rival = newNet(config);
+  senses = sensesOf(config);
+}
+
 function reset(brain) {
   generation++;
   filmWanted = true;
   clipLeft = 0;
-  net = newNet(brain ? brain.config : settings.network);
-  rival = newNet(net.config);
+  makeNet(brain ? brain.config : settings.network);
   progress = newProgress();
   if (brain) {
     net.importWeights(brain.weights);

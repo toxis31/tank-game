@@ -27,7 +27,7 @@ function releaseKeys() {
 }
 
 function startMatch() {
-  game.bots = [null, makeOpponent()];
+  game.bots = [null, online ? online.pilot : makeOpponent()];
   setHeavy(prefs.heavy);
   game.scores = [0, 0];
   game.round = 0;
@@ -91,6 +91,7 @@ const SOUNDS = { // type d'onde, fréquence de départ, d'arrivée, durée, volu
   bonus: ["sine", 440, 990, 0.18, 0.15],
 };
 function sound(name) {
+  if (online) online.note(["sound", name]);
   if (muted || !audio) return;
   if (window.playRealSound) { window.playRealSound(name); return; } // version réaliste
   const [type, from, to, time, volume] = SOUNDS[name];
@@ -131,6 +132,7 @@ function makeOpponent() {
 // Nom et description de l'adversaire choisi, ou null pour deux joueurs.
 function describeOpponent() {
   const value = chosenOpponent();
+  if (value === "reseau") return { label: "Autre joueur", about: aboutOnline() };
   if (value !== "mon-ia" || !brain) return LEVELS[value];
   const minutes = Math.round(brain.progress.decisions * DECISION * STEP / 60);
   const other = (brain.rules === "realiste") !== prefs.heavy ? ` Attention : elle a appris les règles ${prefs.heavy ? "arcade" : "réalistes"}, elle sera moins forte ici.` : "";
@@ -141,6 +143,7 @@ function describeOpponent() {
 }
 
 function playerName(id) {
+  if (online) return online.name(id);
   return game.bots[id] ? game.bots[id].level.label : `Joueur ${id + 1}`;
 }
 
@@ -152,9 +155,16 @@ function updateMenu() {
   $("about-bot").hidden = !level;
   $("side-1").textContent = level ? level.label : "Joueur 2";
   $("about-bot").textContent = level ? level.about : "";
-  $("message").textContent = window.WebGLRenderingContext
-    ? RULES : "La 3D (WebGL) est désactivée dans ce navigateur : le terrain ne peut pas s'afficher.";
+  $("join").hidden = chosenOpponent() !== "reseau" || !!relay || !!online;
+  if (game.state === "menu" && !online) {
+    $("action").textContent = menuButton();
+    $("field-choice").hidden = $("controls").hidden = isInvited(); // il n'a plus qu'à rejoindre
+  }
+  if (game.state === "menu" && !online) $("message").textContent = window.WebGLRenderingContext
+    ? isInvited() ? "Vous êtes invité à une partie en réseau." : RULES : "La 3D (WebGL) est désactivée dans ce navigateur : le terrain ne peut pas s'afficher.";
 }
+
+const menuButton = () => chosenOpponent() !== "reseau" || relay ? "Jouer" : typedCode() ? "Rejoindre" : "Créer une partie";
 
 function updateHud() {
   game.tanks.forEach((t, i) => {
@@ -169,14 +179,19 @@ function updateHud() {
   });
 }
 
+// Sans `button`, il n'y a rien à faire qu'attendre ou quitter.
 function showOverlay({ title, message, button, winner }) {
   $("title").textContent = title;
   $("title").className = winner === undefined ? "" : `p${winner + 1}`;
   $("message").textContent = message;
   $("action").textContent = button;
-  $("controls").hidden = winner !== undefined;
-  $("opponent").hidden = $("field-choice").hidden = game.paused;
-  $("quit").hidden = !game.paused;
+  $("action").hidden = !button;
+  $("controls").hidden = winner !== undefined || !!online;
+  $("invite").hidden = true;
+  $("opponent").hidden = game.paused || !button;
+  $("field-choice").hidden = $("opponent").hidden || !!online && online.guest; // l'hôte choisit
+  $("join").hidden = $("opponent").hidden || chosenOpponent() !== "reseau" || !!relay || !!online;
+  $("quit").hidden = !game.paused && !!button;
   $("overlay").hidden = false;
   if (document.pointerLockElement) document.exitPointerLock();
   // Évite qu'un tir en cours ne relance aussitôt une partie.
@@ -184,8 +199,18 @@ function showOverlay({ title, message, button, winner }) {
 }
 
 function runAction() {
+  if ($("action").hidden) return; // touche Entrée
   if (!audio) audio = new AudioContext();
   if (audio.state === "suspended") audio.resume();
+  if (online && game.paused) { online.pause(false); return; }
+  if (chosenOpponent() === "reseau") {
+    document.activeElement.blur();
+    if (isTouch()) enterFullscreen();
+    releaseKeys();
+    joinOnline();
+    return;
+  }
+  if (online) leaveOnline();
   $("overlay").hidden = true;
   document.activeElement.blur();
   if (isTouch()) enterFullscreen();
@@ -196,20 +221,20 @@ function runAction() {
 }
 
 function pause() {
-  if (game.paused || game.state === "menu" || game.state === "gameover") return;
+  if (game.state === "menu" || game.state === "gameover") return;
+  if (online) { online.pause(true); return; }
+  if (game.paused) return;
   game.paused = true;
   releaseKeys();
   showOverlay({ title: "Pause", message: "La partie vous attend.", button: "Reprendre" });
 }
 
-function showMenu() {
+function showMenu(message = RULES) {
+  if (online) leaveOnline();
   game.paused = false;
   game.state = "menu";
-  showOverlay({
-    title: "Duel de tanks",
-    message: RULES,
-    button: "Jouer",
-  });
+  updateMenu();
+  showOverlay({ title: "Duel de tanks", message, button: menuButton() });
 }
 
 function toggleSound() {
@@ -225,7 +250,7 @@ $("third-person").checked = thirdPerson;
 $("third-person").addEventListener("change", e => changeView(e.target.checked));
 $("drive-mode").addEventListener("change", e => {
   prefs.heavy = e.target.value === "realiste";
-  setHeavy(prefs.heavy);
+  if (!online || !online.guest) setHeavy(prefs.heavy); // en réseau, c'est l'hôte qui choisit
   savePrefs();
 });
 
@@ -280,11 +305,12 @@ addEventListener("mouseup", e => { if (e.button === 0) keys.delete("Mouse0"); })
 $("arena").addEventListener("contextmenu", e => e.preventDefault());
 // Échap libère la souris sans passer par "keydown" : on met en pause ici.
 document.addEventListener("pointerlockchange", () => {
-  if (!document.pointerLockElement) pause();
+  if (!document.pointerLockElement && !game.paused) pause();
 });
 
 addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey || $("reglages").open) return;
+  if (e.target === $("join-code") && e.code !== "Enter") return; // on y écrit
   const inMenu = !$("overlay").hidden;
   const key = e.key.toLowerCase();
   if (!inMenu && GAME_KEYS.has(e.code)) {
@@ -312,20 +338,29 @@ addEventListener("keyup", e => {
 });
 addEventListener("blur", pause);
 $("action").addEventListener("click", runAction);
-$("quit").addEventListener("click", showMenu);
+$("quit").addEventListener("click", () => showMenu());
 $("opponent").addEventListener("change", updateMenu);
+$("join-code").addEventListener("input", updateMenu);
 
 // ---------- Boucle principale (pas de temps fixe) ----------
 let last = performance.now(), pending = 0;
 function frame(now) {
+  requestAnimationFrame(frame); // d'abord : une erreur ne doit pas figer la page
   pending += Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
+  if (online && online.guest) { // l'hôte calcule, on ne fait que suivre
+    online.follow(pending);
+    pending = 0;
+  }
   while (pending >= STEP) {
-    if (!game.paused) update(STEP);
+    if (!game.paused) {
+      update(STEP);
+      if (online) online.time += STEP;
+    }
     pending -= STEP;
   }
+  if (online && !online.guest) online.share();
   draw();
-  requestAnimationFrame(frame);
 }
 
 showField();
@@ -336,4 +371,5 @@ if (brain) {
   if (new URLSearchParams(location.search).get("adversaire") === "mon-ia") $("my-ai").checked = true;
 }
 updateMenu(); // le navigateur peut restaurer un choix précédent
+findRelay();
 requestAnimationFrame(frame);

@@ -110,6 +110,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .controls .p1 h3 { color: var(--p1); }
 .controls .p2 h3 { color: var(--p2); }
 .controls p { font-size: 15px; margin-top: 6px; }
+#about-bot, #message { overflow-wrap: anywhere; user-select: text; }
 
 kbd {
   display: inline-block;
@@ -143,6 +144,16 @@ kbd {
 #reglages output { font-variant-numeric: tabular-nums; color: #55564a; }
 body:not(.realiste) .only-real { display: none; }
 
+.join { display: block; margin-top: 14px; font-size: 15px; font-weight: 600; }
+.join[hidden], .invite[hidden] { display: none; }
+.join input {
+  margin-left: 8px; padding: 7px 10px; border: 1px solid #8d8a75; border-radius: 6px; background: #fffbee; color: var(--ink);
+  font: 700 17px/1.2 Consolas, monospace; letter-spacing: 2px; text-transform: uppercase;
+}
+.invite strong { display: block; margin: 8px 0; font: 700 38px/1.2 Consolas, monospace; letter-spacing: 6px; user-select: text; }
+.invite strong:empty { display: none; }
+.invite canvas { position: static; display: block; margin: 10px auto 0; }
+
 button {
   margin-top: 18px;
   padding: 11px 36px;
@@ -153,7 +164,9 @@ button {
   font: 600 18px/1.2 "Segoe UI", system-ui, sans-serif;
   cursor: pointer;
 }
+button[hidden] { display: none; }
 button:hover { background: #3d4236; }
+button:disabled { opacity: 0.45; cursor: default; }
 button.secondary { margin-left: 8px; padding: 11px 22px; background: none; color: var(--ink); box-shadow: inset 0 0 0 1px #8d8a75; }
 button.secondary:hover { background: #e2d9bf; }
 button:focus-visible { outline: 3px solid var(--rapid); outline-offset: 3px; }
@@ -242,6 +255,9 @@ footer {
   .touch .controls p { margin-top: 2px; font-size: 14px; }
   .touch .controls h3 { font-size: 16px; margin-bottom: 2px; }
   .touch .card button { margin-top: 8px; }
+  .touch .invite { display: flex; align-items: center; justify-content: center; gap: 24px; }
+  .touch .invite[hidden] { display: none; }
+  .touch .invite canvas { margin: 4px 0 0; }
   .touch .train-link { margin-top: 8px; }
 }
 </style>
@@ -284,8 +300,11 @@ footer {
             <label><input type="radio" name="opponent" value="moyen"><span>Moyen</span></label>
             <label><input type="radio" name="opponent" value="difficile"><span>Difficile</span></label>
             <label><input type="radio" name="opponent" value="expert"><span>Expert</span></label>
+            <label title="Deux appareils sur le même réseau"><input type="radio" name="opponent" value="reseau" id="online"><span>En réseau</span></label>
             <label title="Entraînez d'abord une IA"><input type="radio" name="opponent" value="mon-ia" id="my-ai" disabled><span>Votre IA</span></label>
           </fieldset>
+          <label class="join" id="join" hidden>Vous avez reçu un code&nbsp;? <input type="text" id="join-code" maxlength="8" size="7" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+          <div class="invite" id="invite" hidden><strong id="invite-code"></strong><canvas id="invite-qr" role="img" aria-label="Lien d'invitation à scanner"></canvas></div>
           <label class="field-choice" id="field-choice">Terrain <select id="field"></select></label>
           <div class="controls" id="controls">
             <div class="p1">
@@ -581,6 +600,8 @@ function separateTanks() {
   keepOutOfWalls(b);
 }
 
+// Joueur distant (voir reseau.js) : il est dans game.bots, mais n'est pas un bot.
+const isHuman = id => !!(game.bots[id] && game.bots[id].human);
 const gunAngle = t => t.angle + t.turret;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const span = (dx, dy) => Math.sqrt(dx * dx + dy * dy); // bien plus rapide que Math.hypot
@@ -1937,10 +1958,21 @@ const HEADS = [TURNS.length, 3, 2];  // rotation, déplacement, tir
 const LOGITS = HEADS.reduce((a, b) => a + b);
 const NET_OUTPUTS = LOGITS + 1;      // + estimation de la récompense à venir
 
-const newNet = config => new Net(config, MAP_SIZE, MAP_CHANNELS.length, MEASURES, NET_OUTPUTS);
+// Ce qu'un réseau perçoit dépend des règles qu'il apprend : config.senses le précise.
+// En réaliste, le char a de l'élan et les terrains sont grands : il lui faut plus d'informations
+// (voir observeMore). Et comme le châssis continue sur son élan, elle choisit un angle à
+// parcourir au lieu d'une durée d'appui : la touche est relâchée au bon moment.
+const SENSES = {
+  arcade: { channels: MAP_CHANNELS.length, map: MAP_LENGTH, measures: MEASURES, turns: TURNS.map(n => n * TANK.turn * STEP) },
+  realiste: { channels: 8, map: MAP_SIZE * MAP_SIZE * 8, measures: 50, turns: [-0.21, -0.06, -0.015, 0, 0.015, 0.06, 0.21], angles: true },
+};
+const sensesOf = config => SENSES[config.senses] || SENSES.arcade;
+
+const newNet = config => new Net(config, MAP_SIZE, sensesOf(config).channels, sensesOf(config).measures, NET_OUTPUTS);
 
 // Touches pressées au pas k (0 à 11) d'une décision [rotation, déplacement, tir].
-function actionInput(action, k) {
+function actionInput(action, k, senses, me) {
+  if (senses && senses.angles) return steerInput(action, k, senses.turns[action[0]], me);
   const turn = TURNS[action[0]], length = Math.abs(turn);
   return {
     turn: k < length ? Math.sign(turn) : 0,
@@ -1949,16 +1981,27 @@ function actionInput(action, k) {
   };
 }
 
+function steerInput(action, k, turn, me) {
+  if (k === 0) me.goal = settledAngle(me) + turn;
+  const left = angleDiff(me.goal, settledAngle(me)), full = Math.abs(turn) > 0.2; // grand virage : sans relâcher
+  const still = Math.abs(left) < 0.012 && Math.abs(me.spin || 0) < 0.4;
+  return {
+    turn: full ? Math.sign(turn) : Math.abs(left) > 0.004 ? Math.sign(left) : 0,
+    drive: action[1] - 1,
+    fire: action[2] === 1 && (still || k === DECISION - 1),
+  };
+}
+
 // ---------- Observation ----------
 // Tout est exprimé par rapport au tank : devant = haut de la carte.
 // memo garde la position précédente de l'adversaire, pour estimer sa vitesse.
-function observe(me, foe, memo, map, mapAt, out, at) {
+function observe(me, foe, memo, map, mapAt, out, at, senses = SENSES.arcade) {
   const cos = Math.cos(me.angle), sin = Math.sin(me.angle);
   const toLocal = (dx, dy) => [dx * cos + dy * sin, dy * cos - dx * sin]; // [devant, droite]
-  const channels = MAP_CHANNELS.length, half = MAP_SIZE >> 1;
+  const channels = senses.channels, half = MAP_SIZE >> 1;
 
   // --- Carte (entrée des convolutions) ---
-  map.fill(0, mapAt, mapAt + MAP_LENGTH);
+  map.fill(0, mapAt, mapAt + senses.map);
   for (let row = 0; row < MAP_SIZE; row++) {
     const ahead = (half - row) * MAP_SPACING;
     for (let col = 0; col < MAP_SIZE; col++) {
@@ -1997,9 +2040,10 @@ function observe(me, foe, memo, map, mapAt, out, at) {
     x: clamp(foe.x + vx * delay, TANK.radius, W - TANK.radius),
     y: clamp(foe.y + vy * delay, TANK.radius, H - TANK.radius),
   };
-  const bearing = Math.atan2(aim.y - me.y, aim.x - me.x), off = angleDiff(bearing, me.angle);
+  const facing = settledAngle(me);
+  const bearing = Math.atan2(aim.y - me.y, aim.x - me.x), off = angleDiff(bearing, facing);
   const clear = traceShot(me, bearing, aim) === "foe";
-  const shot = traceShot(me, me.angle, aim);
+  const shot = traceShot(me, facing, aim);
   const foeAim = angleDiff(Math.atan2(me.y - foe.y, me.x - foe.x), gunAngle(foe));
   const route = Bot.prototype.navigate(me, foe), way = angleDiff(route.angle, me.angle);
   const [foeAhead, foeSide] = toLocal(vx, vy);
@@ -2030,7 +2074,86 @@ function observe(me, foe, memo, map, mapAt, out, at) {
     bonus ? Math.min(1, dist(bonus, me) / 500) : 0,
     foe.safe > 0 ? 1 : 0, foe.rapid > 0 ? 1 : 0,
   ], at);
+  if (senses === SENSES.realiste) observeMore(me, foe, off, map, mapAt, out, at + MEASURES);
   return { clear, off, route: route.angle };
+}
+
+// Direction qu'aura le char une fois sa rotation arrêtée (sans élan : sa direction actuelle).
+const settledAngle = t => game.heavy && t.spin ? t.angle + t.spin * Math.abs(t.spin) / (2 * HEAVY.botSpin) : t.angle;
+
+// Le reste de ce que perçoit une IA réaliste : son propre élan, le canon adverse, et une vue
+// lointaine. Sur la carte : 5 = où l'adversaire peut la toucher ; 6 et 7 = murs et zones
+// exposées, vus trois fois plus loin.
+function observeMore(me, foe, off, map, mapAt, out, at) {
+  const cos = Math.cos(me.angle), sin = Math.sin(me.angle), half = MAP_SIZE >> 1, channels = SENSES.realiste.channels;
+  const seen = exposure(foe);
+  for (const [spacing, wall, danger] of [[MAP_SPACING, -1, 5], [MAP_SPACING * 3, 6, 7]]) {
+    for (let row = 0, i = mapAt; row < MAP_SIZE; row++) {
+      const ahead = (half - row) * spacing;
+      for (let col = 0; col < MAP_SIZE; col++, i += channels) {
+        const side = (col - half) * spacing;
+        const x = me.x + ahead * cos - side * sin, y = me.y + ahead * sin + side * cos;
+        if (outside(x, y)) { if (wall > 0) map[i + wall] = 1; continue; }
+        const cell = Math.floor(y / CELL) * COLS + Math.floor(x / CELL);
+        map[i + danger] = seen(cell);
+        if (wall > 0) map[i + wall] = crowding(cell);
+      }
+    }
+  }
+  const unit = v => clamp(v, -1, 1), vx = me.vx || 0, vy = me.vy || 0;
+  const gap = dist(me, foe), toMe = Math.atan2(me.y - foe.y, me.x - foe.x), foeOff = angleDiff(toMe, gunAngle(foe));
+  // Premier impact si l'on garde son élan au lieu de s'arrêter net.
+  let impact = DODGE_STEPS;
+  for (const s of game.shells) {
+    const path = forecastShell(s, me.id);
+    for (let i = 0; i < impact && i < path.length; i++) {
+      if (path[i].harmful && span(path[i].x - me.x - vx * i * LOOK_STEP, path[i].y - me.y - vy * i * LOOK_STEP) < TANK.radius + SHELL.radius + 6) impact = i;
+    }
+  }
+  out.set([
+    unit((vx * cos + vy * sin) / HEAVY.forward), unit((vy * cos - vx * sin) / HEAVY.forward), unit((me.spin || 0) / HEAVY.turn),
+    1 - impact / DODGE_STEPS, Math.min(1.5, gap / 1500), 1 - Math.min(1, gap / 300), unit(off * 80),
+    foe.cooldown <= 0 ? 1 : 0, clamp(foe.cooldown / SHELL.cooldown, 0, 1),
+    unit(foeOff * 20), unit(foeOff * 5), traceShot(foe, toMe, me) === "foe" ? 1 : 0, unit((foe.spin || 0) / HEAVY.turn),
+    clamp((SHELL.cooldown - Math.max(0, me.cooldown)) / SHELL.cooldown, 0, 1) - clamp((SHELL.cooldown - Math.max(0, foe.cooldown)) / SHELL.cooldown, 0, 1),
+  ], at);
+}
+
+// Quelles cases l'adversaire voit-il depuis la sienne ? Calculé case par case, à la demande,
+// et gardé jusqu'à ce qu'une brique tombe (comme les chemins de bot.js).
+function exposure(foe) {
+  const { grid } = game, paths = grid.paths || (grid.paths = new Map());
+  const fx = Math.floor(foe.x / CELL), fy = Math.floor(foe.y / CELL), key = -1 - (fy * COLS + fx);
+  let known = paths.get(key);
+  if (!known) paths.set(key, known = new Uint8Array(COLS * ROWS)); // 0 : pas encore calculé, 1 : cachée, 2 : exposée
+  return cell => {
+    if (!known[cell]) {
+      const cx = cell % COLS, cy = (cell - cx) / COLS, steps = 3 * Math.max(Math.abs(cx - fx), Math.abs(cy - fy));
+      known[cell] = grid[cy][cx] === "." ? 2 : 1;
+      for (let i = 1; i < steps && known[cell] === 2; i++) {
+        if (grid[Math.floor(fy + 0.5 + (cy - fy) * i / steps)][Math.floor(fx + 0.5 + (cx - fx) * i / steps)] !== ".") known[cell] = 1;
+      }
+    }
+    return known[cell] - 1;
+  };
+}
+
+// Part de murs autour d'une case (3 x 3), gardée de la même façon.
+function crowding(cell) {
+  const { grid } = game;
+  let known = grid.paths.get("murs");
+  if (!known) {
+    grid.paths.set("murs", known = new Float32Array(COLS * ROWS));
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+      let walls = 0;
+      for (let k = 0; k < 9; k++) {
+        const line = grid[y + Math.floor(k / 3) - 1], tile = line && line[x + k % 3 - 1];
+        if (tile !== ".") walls++;
+      }
+      known[y * COLS + x] = walls / 9;
+    }
+  }
+  return known[cell];
 }
 
 // ---------- Choix d'une action ----------
@@ -2085,8 +2208,9 @@ class NeuralBot {
     this.net = net;
     this.heat = heat;
     this.level = { label };
-    this.map = new Float32Array(MAP_LENGTH);
-    this.measures = new Float32Array(MEASURES);
+    this.senses = sensesOf(net.config || {});
+    this.map = new Float32Array(this.senses.map);
+    this.measures = new Float32Array(this.senses.measures);
     this.action = [3, 1, 0];
     this.reset();
   }
@@ -2098,10 +2222,10 @@ class NeuralBot {
 
   control(me, foe) {
     if (this.tick === 0) {
-      observe(me, foe, this.memo, this.map, 0, this.measures, 0);
+      observe(me, foe, this.memo, this.map, 0, this.measures, 0, this.senses);
       playAction(this.net.forward(this.map, this.measures, 1), 0, this.action, this.heat);
     }
-    const input = actionInput(this.action, this.tick);
+    const input = actionInput(this.action, this.tick, this.senses, me);
     this.tick = (this.tick + 1) % DECISION;
     return input;
   }
@@ -2144,8 +2268,9 @@ class Student extends NeuralBot {
 // Le bot expert, sans erreur de visée ni ricochets : ces derniers dépendent d'un
 // calcul que le réseau ne peut pas deviner à partir de ce qu'il voit.
 class Teacher extends Bot {
-  constructor(id) {
+  constructor(id, senses = SENSES.arcade) {
     super(id, "expert");
+    this.senses = senses;
     this.level = { ...LEVELS.expert, error: 0, reaction: 0, bankShots: false };
     this.reset();
   }
@@ -2161,15 +2286,15 @@ class Teacher extends Bot {
       action[2] = plan.input.fire && me.cooldown <= 0 ? 1 : 0;
       return;
     }
-    const pace = (game.heavy ? HEAVY.turn : TANK.turn) * STEP; // rotation en un pas
-    const diff = angleDiff(plan.angle, me.angle), wanted = diff / pace;
+    const diff = angleDiff(plan.angle, settledAngle(me));
+    const turns = this.senses.turns, near = this.senses.angles ? 0.03 : 0.045;
     let best = 3;
-    TURNS.forEach((t, i) => { if (Math.abs(t - wanted) < Math.abs(TURNS[best] - wanted)) best = i; });
-    const turned = TURNS[best] * pace;
-    const ghost = { ...me, angle: me.angle + turned, cooldown: me.cooldown - DECISION * STEP };
+    turns.forEach((t, i) => { if (Math.abs(t - diff) < Math.abs(turns[best] - diff)) best = i; });
+    const turned = turns[best];
+    const ghost = { ...me, angle: settledAngle(me) + turned, cooldown: me.cooldown - DECISION * STEP };
     action[0] = best;
     action[1] = plan.advance && Math.abs(diff) < 0.5 ? 2 : 1;
-    action[2] = plan.fire && Math.abs(diff - turned) < 0.045 && this.canFire(ghost, foe) ? 1 : 0;
+    action[2] = plan.fire && Math.abs(diff - turned) < near && this.canFire(ghost, foe) ? 1 : 0;
   }
 }
 </script>
@@ -2184,6 +2309,7 @@ const HEAVY = {
   forward: 130, reverse: 70, // vitesses maximales
   power: 150, brake: 280, roll: 150, // accélération, freinage, ralentissement sans accélérer
   turn: 2.1, spin: 8,        // rotation du châssis, et sa mise en route
+  botSpin: 40,               // les bots visent avec le châssis : leur rotation démarre plus vite
   turret: 1.9, turretSpin: 14, // rotation de la tourelle, et sa mise en route
   grip: 7,                   // plus petit : le char dérape davantage
   spring: 90, damping: 8,    // suspension
@@ -2236,21 +2362,60 @@ function fallShell(s, dt) {
   return !s.out && s.z < wallTop(s.x, s.y) ? "roof" : "fly";
 }
 
-// Équivalent de traceShot (bot.js) quand l'obus retombe.
+// Équivalent de traceShot (bot.js) quand l'obus retombe. Même calcul que stepGhostShell, déplié
+// lui aussi : les bots l'appellent des dizaines de fois par décision.
 function traceArc(me, angle, foe) {
-  const s = { x: me.x, y: me.y, vx: Math.cos(angle) * SHELL.speed, vy: Math.sin(angle) * SHELL.speed, bounces: SHELL.bounces, bounced: false };
-  liftShell(s, liftAt(dist(me, foe)));
+  const { grid } = game, lift = liftAt(dist(me, foe)), flat = Math.cos(lift) * SHELL.speed * LOOK_STEP;
+  let x = me.x, y = me.y, z = GUN_HEIGHT, vz = Math.sin(lift) * SHELL.speed;
+  let dx = Math.cos(angle) * flat, dy = Math.sin(angle) * flat, bounces = SHELL.bounces, bounced = false;
+  const graze = SHELL.graze * SHELL.speed * LOOK_STEP;
+  let col = Math.floor(x / CELL), row = Math.floor(y / CELL), roof = 0; // roof : hauteur du mur survolé
   for (;;) { // la gravité finit toujours par l'arrêter
-    const end = stepGhostShell(s);
-    if (end !== "fly") return end;
-    if (s.z > TANK_TOP) continue;
-    if (dist(s, foe) < TANK.radius) return "foe";
-    if (s.bounced && dist(s, me) < TANK.radius + SHELL.radius) return "self";
+    z += vz * LOOK_STEP - GRAVITY * LOOK_STEP * LOOK_STEP / 2;
+    vz -= GRAVITY * LOOK_STEP;
+    if (z <= 0 || z < roof) return "gone";
+    x += dx;
+    const nextCol = Math.floor(x / CELL);
+    if (nextCol !== col) {
+      const inside = nextCol >= 0 && nextCol < COLS, tile = inside ? grid[row][nextCol] : "#";
+      const top = inside ? WALL_HEIGHT[tile] : BORDER_HEIGHT;
+      if (tile === "." || z > top) {
+        if (!inside) return "gone"; // passé par-dessus l'enceinte
+        col = nextCol;
+        roof = top;
+      } else if (tile === "b") return "brick";
+      else {
+        x -= dx;
+        if (bounces-- <= 0 || Math.abs(dx) > graze) return "gone";
+        bounced = true;
+        dx = -dx;
+      }
+    }
+    y += dy;
+    const nextRow = Math.floor(y / CELL);
+    if (nextRow !== row) {
+      const inside = nextRow >= 0 && nextRow < ROWS, tile = inside ? grid[nextRow][col] : "#";
+      const top = inside ? WALL_HEIGHT[tile] : BORDER_HEIGHT;
+      if (tile === "." || z > top) {
+        if (!inside) return "gone";
+        row = nextRow;
+        roof = top;
+      } else if (tile === "b") return "brick";
+      else {
+        y -= dy;
+        if (bounces-- <= 0 || Math.abs(dy) > graze) return "gone";
+        bounced = true;
+        dy = -dy;
+      }
+    }
+    if (z > TANK_TOP) continue;
+    if (dist({ x, y }, foe) < TANK.radius) return "foe";
+    if (bounced && dist({ x, y }, me) < TANK.radius + SHELL.radius) return "self";
   }
 }
 
-// Hausse réglée toute seule : joueur 2, ou choix fait dans les réglages.
-const autoLift = t => t.id !== 0 || liftIsAuto();
+// Hausse réglée toute seule : joueur 2, ou choix fait dans les réglages (de chacun, en réseau).
+const autoLift = t => isHuman(t.id) ? game.bots[t.id].autoLift : t.id !== 0 || liftIsAuto();
 function easyLift(t) {
   const foe = game.tanks[1 - t.id], onFoe = foe.hp > 0 && Math.abs(angleDiff(Math.atan2(foe.y - t.y, foe.x - t.x), t.look)) < 0.1;
   return liftAt(onFoe ? dist(t, foe) : aimPoint(t, t.look, 0, false).d);
@@ -2274,11 +2439,11 @@ function setGlancing(on) {
 
 function driveHeavy(t, input, dt) {
   if (t.look === undefined) startHeavy(t);
-  const bot = !!game.bots[t.id];
+  const bot = !!game.bots[t.id] && !isHuman(t.id);
   t.deflected = Math.max(0, (t.deflected || 0) - dt);
 
-  // Châssis. Les bots visent avec lui : leur rotation démarre plus vite.
-  t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? 40 : HEAVY.spin) * dt);
+  // Châssis
+  t.spin = approach(t.spin, input.turn * HEAVY.turn, (bot ? HEAVY.botSpin : HEAVY.spin) * dt);
   t.angle += t.spin * dt;
   const c = Math.cos(t.angle), s = Math.sin(t.angle);
   const ahead = t.vx * c + t.vy * s, side = (t.vy * c - t.vx * s) * Math.exp(-HEAVY.grip * dt);
@@ -2439,11 +2604,11 @@ function drawMind(canvas, d) {
   };
 
   // 1. Carte d'entrée, le tank au centre et tourné vers le haut
-  const cell = side / MAP_SIZE, channels = MAP_CHANNELS.length;
+  const cell = side / MAP_SIZE, channels = d.map.length / MAP_SIZE ** 2;
   g.fillStyle = "#ddd2b2";
   g.fillRect(0, 0, side, side);
   for (let i = 0; i < MAP_SIZE * MAP_SIZE; i++) {
-    for (let c = 0; c < channels; c++) {
+    for (let c = 0; c < MAP_COLORS.length; c++) {
       const v = d.map[i * channels + c];
       if (!v) continue;
       g.globalAlpha = 0.25 + 0.75 * v;
@@ -2985,6 +3150,943 @@ function paintBonus(g, kind) {
   <script>
 "use strict";
 
+// Générateur de QR codes : qrModules(texte) rend la grille, drawQr(canvas, texte) la dessine.
+// Mode octet (UTF-8), correction moyenne (niveau M, 15 % d'erreurs), versions 1 à 10 (213 octets).
+const QR_TOTAL = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346]; // octets par version
+const QR_CHECK = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26];        // octets de correction par bloc
+const QR_BLOCKS = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+const QR_QUIET = 4;          // marge blanche obligatoire, en modules
+const QR_CSS_SIZE = 220;     // côté visé, en pixels CSS
+const QR_MASKS = [           // vrai = module à inverser (x : colonne, y : ligne)
+  (x, y) => (x + y) % 2 === 0,
+  (x, y) => y % 2 === 0,
+  (x, y) => x % 3 === 0,
+  (x, y) => (x + y) % 3 === 0,
+  (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+  (x, y) => x * y % 2 + x * y % 3 === 0,
+  (x, y) => (x * y % 2 + x * y % 3) % 2 === 0,
+  (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0,
+];
+
+// Produit dans le corps à 256 éléments (polynôme 0x11D).
+function qrMultiply(a, b) {
+  let r = 0;
+  for (; b; b >>= 1) {
+    if (b & 1) r ^= a;
+    a = a << 1 ^ (a & 128 ? 0x11D : 0);
+  }
+  return r;
+}
+
+// Octets de correction de Reed-Solomon d'un bloc.
+function qrCheckBytes(data, count) {
+  let generator = [1], root = 1; // produit des (x - 2^i)
+  for (let i = 0; i < count; i++) {
+    const shifted = [...generator, 0];
+    generator.forEach((g, k) => { shifted[k + 1] ^= qrMultiply(g, root); });
+    generator = shifted;
+    root = qrMultiply(root, 2);
+  }
+  const rest = [...data, ...Array(count).fill(0)];
+  for (let i = 0; i < data.length; i++) {
+    const factor = rest[i];
+    generator.forEach((g, k) => { rest[i + k] ^= qrMultiply(g, factor); });
+  }
+  return rest.slice(data.length);
+}
+
+// Texte -> version et suite de bits, blocs entrelacés.
+function qrEncode(text) {
+  const bytes = [...new TextEncoder().encode(text)];
+  const room = v => QR_TOTAL[v - 1] - QR_CHECK[v - 1] * QR_BLOCKS[v - 1];
+  const header = v => 4 + (v < 10 ? 8 : 16); // mode, puis longueur
+  let version = 1;
+  while (version <= 10 && header(version) + bytes.length * 8 > room(version) * 8) version++;
+  if (version > 10) throw new Error("Texte trop long pour un QR code");
+
+  const toBits = (value, length) => value.toString(2).padStart(length, "0");
+  let bits = "0100" + toBits(bytes.length, header(version) - 4) + bytes.map(b => toBits(b, 8)).join("");
+  bits += "0".repeat(Math.min(4, room(version) * 8 - bits.length)); // fin du message
+  bits += "0".repeat(-bits.length & 7);
+  const data = bits.match(/.{8}/g).map(b => parseInt(b, 2));
+  for (let pad = 0xEC; data.length < room(version); pad ^= 0xEC ^ 0x11) data.push(pad);
+
+  const count = QR_BLOCKS[version - 1], blocks = [];
+  for (let i = 0, start = 0; i < count; i++) { // les derniers blocs ont parfois un octet de plus
+    const end = start + Math.floor((data.length + i) / count);
+    blocks.push(data.slice(start, end));
+    start = end;
+  }
+  const checks = blocks.map(b => qrCheckBytes(b, QR_CHECK[version - 1]));
+  const weave = lists => lists[lists.length - 1].flatMap((_, i) => lists.filter(l => i < l.length).map(l => l[i]));
+  return { version, bits: [...weave(blocks), ...weave(checks)].map(b => toBits(b, 8)).join("") };
+}
+
+// Ajoute à une valeur ses bits de contrôle (code BCH).
+function qrProtect(value, polynomial, extra) {
+  let rest = value << extra;
+  for (let bit = 31 - Math.clz32(polynomial); rest >> extra;) {
+    rest ^= polynomial << 31 - Math.clz32(rest) - bit;
+  }
+  return value << extra | rest;
+}
+
+// Note de lisibilité du standard : plus elle est basse, mieux c'est.
+function qrPenalty(grid) {
+  const size = grid.length, line = cells => cells.map(Number).join("");
+  let score = 0, dark = 0;
+  for (const text of [...grid.map(line), ...grid.map((_, x) => line(grid.map(row => row[x])))]) {
+    for (const run of text.match(/0{5,}|1{5,}/g) || []) score += run.length - 2;
+    // Faux repères de coin, bordés de blanc d'un côté (la marge autour du code compte).
+    score += 40 * [...`0000${text}0000`.matchAll(/(?=00001011101|10111010000)/g)].length;
+  }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const c = grid[y][x];
+    if (c) dark++;
+    if (x && y && c === grid[y - 1][x] && c === grid[y][x - 1] && c === grid[y - 1][x - 1]) score += 3;
+  }
+  return score + 10 * Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size));
+}
+
+function qrModules(text) {
+  const { version, bits } = qrEncode(text), size = version * 4 + 17;
+  const base = Array.from({ length: size }, () => Array(size).fill(null)); // null = libre pour les données
+  const set = (grid, x, y, dark) => { if (x >= 0 && y >= 0 && x < size && y < size) grid[y][x] = Boolean(dark); };
+  // Carrés concentriques : anneaux sombres sauf ceux de la liste light.
+  const target = (cx, cy, radius, light) => {
+    for (let y = -radius; y <= radius; y++) for (let x = -radius; x <= radius; x++) {
+      set(base, cx + x, cy + y, !light.includes(Math.max(Math.abs(x), Math.abs(y))));
+    }
+  };
+
+  for (let i = 0; i < size; i++) { // pointillés
+    set(base, i, 6, i % 2 === 0);
+    set(base, 6, i, i % 2 === 0);
+  }
+  const last = size - 7, places = version < 2 ? [] : version < 7 ? [6, last] : [6, (6 + last) / 2, last];
+  for (const y of places) for (const x of places) { // petits repères, sauf sous les coins
+    if (Math.abs(x - y) !== last - 6) target(x, y, 2, [1]);
+  }
+  for (const [x, y] of [[3, 3], [size - 4, 3], [3, size - 4]]) target(x, y, 4, [2, 4]);
+  if (version >= 7) {
+    const info = qrProtect(version, 0x1F25, 12);
+    for (let i = 0; i < 18; i++) {
+      const a = Math.floor(i / 3), b = size - 11 + i % 3;
+      set(base, a, b, info >> i & 1);
+      set(base, b, a, info >> i & 1);
+    }
+  }
+  const drawFormat = (grid, mask) => { // niveau M = 00, suivi du masque ; écrit deux fois
+    const info = qrProtect(mask, 0x537, 10) ^ 0x5412;
+    for (let i = 0; i < 15; i++) {
+      const dark = info >> i & 1;
+      set(grid, 8, i < 6 ? i : i < 8 ? i + 1 : size - 15 + i, dark);
+      set(grid, i < 8 ? size - 1 - i : i < 9 ? 7 : 14 - i, 8, dark);
+    }
+    set(grid, 8, size - 8, true);
+  };
+  drawFormat(base, 0); // réserve la place
+
+  // Les données montent et descendent par bandes de deux colonnes, en partant de la droite.
+  const free = [];
+  for (let right = size - 1, up = true; right > 0; right -= 2, up = !up) {
+    if (right === 6) right--; // colonne des pointillés
+    for (let i = 0; i < size; i++) for (const x of [right, right - 1]) {
+      const y = up ? size - 1 - i : i;
+      if (base[y][x] === null) free.push([x, y]);
+    }
+  }
+  let best = null, bestScore = Infinity;
+  QR_MASKS.forEach((flip, mask) => {
+    const grid = base.map(row => [...row]);
+    free.forEach(([x, y], i) => { grid[y][x] = (bits[i] === "1") !== flip(x, y); });
+    drawFormat(grid, mask);
+    const score = qrPenalty(grid);
+    if (score < bestScore) { best = grid; bestScore = score; }
+  });
+  return best;
+}
+
+// Un module = un nombre entier de vrais pixels, pour des bords nets sur tous les écrans.
+function drawQr(canvas, text) {
+  const grid = qrModules(text), side = grid.length + 2 * QR_QUIET, ratio = window.devicePixelRatio || 1;
+  const scale = Math.max(1, Math.round(QR_CSS_SIZE * ratio / side));
+  // La marge grandit un peu jusqu'à un côté entier aussi en pixels CSS, sinon le navigateur floute.
+  let css = Math.ceil(side * scale / ratio);
+  for (let i = 0; i < 10 && Math.abs(css * ratio - Math.round(css * ratio)) > 0.001; i++) css++;
+  canvas.width = canvas.height = Math.round(css * ratio);
+  canvas.style.width = canvas.style.height = `${css}px`;
+  canvas.style.imageRendering = "pixelated";
+  const margin = Math.floor((canvas.width - grid.length * scale) / 2);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000";
+  grid.forEach((row, y) => row.forEach((dark, x) => {
+    if (dark) ctx.fillRect(margin + x * scale, margin + y * scale, scale, scale);
+  }));
+}
+</script>
+  <script>
+"use strict";
+
+// Liaison directe (WebRTC) entre deux navigateurs du même réseau local, sans installer de serveur.
+// Un service public, celui de PeerJS, ne sert qu'à se trouver : il transmet de quoi se connecter,
+// puis la partie va directement d'un appareil à l'autre.
+// Vu du jeu, DirectLink se comporte comme la WebSocket de reseau.py et reçoit les mêmes messages.
+const CODE_LETTERS = "CDFGHJKMNPQRTVWXY34679"; // sans 0/O, 1/I/L, 2/Z, 5/S, 8/B, U, ni voyelles qui formeraient des mots
+const CODE_SIZE = 5;
+const STILL_HERE = "."; // messages internes, jamais transmis au jeu (les siens commencent par « { »)
+const GOOD_BYE = "!";
+
+const LINK_ENDS = {
+  browser: "Ce navigateur ne permet pas de relier directement deux appareils.",
+  offline: "Le service qui met les joueurs en relation est injoignable. Vérifiez la connexion à Internet.",
+  code: `Ce code n'est pas valable\u00a0: il compte ${CODE_SIZE} lettres ou chiffres.`,
+  unknown: "Aucune partie ne correspond à ce code. Vérifiez-le, et gardez le jeu affiché sur l'appareil qui héberge.",
+  silent: "L'appareil qui héberge ne répond pas. Vérifiez que le jeu y est toujours affiché.",
+  apart: "Les deux appareils n'arrivent pas à se joindre. Sont-ils sur le même Wi-Fi\u00a0? Un Wi-Fi public ou «\u00a0invité\u00a0» les isole souvent l'un de l'autre.",
+  cancelled: "L'autre joueur a annulé la partie.",
+  full: "Deux joueurs sont déjà dans cette partie.",
+  gone: "L'autre joueur est parti.",
+  left: "La page a été quittée.",
+};
+
+function randomLetters(count, letters) {
+  return [...crypto.getRandomValues(new Uint32Array(count))].map(n => letters[n % letters.length]).join("");
+}
+
+// Le service ne transmet que les offres, les réponses et les adresses, et coupe tout le reste.
+// Un refus est donc une description vide, dont le titre (s=) dit pourquoi.
+const refusal = why => `v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=${why}\r\nt=0 0\r\n`;
+const refused = payload => {
+  const sdp = payload && payload.sdp && payload.sdp.sdp;
+  return typeof sdp === "string" && sdp.length < 200 && ["complet", "annule"].find(why => sdp === refusal(why));
+};
+
+// ---------- Rendez-vous ----------
+// Connexion au service PeerJS, reprise toute seule quand elle se coupe.
+// Protocole : https://github.com/peers/peerjs-server (dossiers webSocketServer et messageHandler)
+class Meeting {
+  constructor(id, { ready, taken, lost, message }) {
+    Object.assign(this, { id, ready, taken, lost, message });
+    this.token = randomLetters(16, "abcdefghijklmnopqrstuvwxyz0123456789"); // prouve au service que c'est encore nous
+    this.known = false;   // le service nous a-t-il déjà acceptés ?
+    this.relaxed = false; // partie commencée : le service n'est plus indispensable
+    this.failures = 0;
+    this.connect();
+  }
+
+  connect() {
+    this.close();
+    const query = new URLSearchParams({ key: "peerjs", id: this.id, token: this.token, version: "1.5.5" });
+    const socket = this.socket = new WebSocket(`${DirectLink.broker}?${query}`);
+    this.timer = setTimeout(() => this.retry(), 8000);
+    socket.onopen = () => {
+      this.send({ type: "HEARTBEAT" });
+      if (this.known) this.settle(); // au retour, le service ne redit pas toujours OPEN
+    };
+    socket.onmessage = e => this.read(e.data);
+    socket.onclose = () => this.retry();
+  }
+
+  // Sans signe de vie régulier, le service oublie notre code.
+  settle() {
+    clearTimeout(this.timer);
+    clearInterval(this.beat);
+    this.beat = setInterval(() => { this.failures = 0; this.send({ type: "HEARTBEAT" }); }, 5000);
+  }
+
+  retry() {
+    this.close();
+    this.failures++;
+    const enough = this.failures >= (this.known ? 15 : 3);
+    if (enough && !this.relaxed && !document.hidden) return this.lost();
+    this.timer = setTimeout(() => this.connect(), this.relaxed ? 15000 : 2000);
+  }
+
+  // Tout ce qui arrive ici peut venir de n'importe qui.
+  read(text) {
+    if (typeof text !== "string" || text.length > 50000) return;
+    let m;
+    try { m = JSON.parse(text); } catch { return; }
+    if (!m || typeof m !== "object") return;
+    if (m.type === "OPEN") {
+      const first = !this.known;
+      this.known = true;
+      this.settle();
+      if (first) this.ready();
+    } else if (m.type === "ID-TAKEN") this.taken();
+    else if (m.type === "ERROR" || m.type === "INVALID-KEY") this.retry();
+    else if (typeof m.src === "string") this.message(m.type, m.src, m.payload);
+  }
+
+  send(message) { if (this.socket && this.socket.readyState === 1) this.socket.send(JSON.stringify(message)); }
+
+  close() {
+    clearTimeout(this.timer);
+    clearInterval(this.beat);
+    if (!this.socket) return;
+    this.socket.onopen = this.socket.onmessage = this.socket.onclose = null;
+    this.socket.close();
+    this.socket = null;
+  }
+}
+
+// ---------- Liaison ----------
+class DirectLink {
+  constructor(code) {
+    this.guest = code !== undefined && code !== null && code !== "";
+    this.code = this.guest ? String(code).replace(/\s/g, "").toUpperCase() : null;
+    this.oncode = this.onmessage = this.onclose = null;
+    this.readyState = 0; // comme une WebSocket : 0 en attente, 1 reliés, 3 terminé
+    this.meeting = this.peer = this.pc = this.channel = this.remote = null;
+    this.leave = () => this.finish("left");
+    this.wake = () => this.awake();
+    this.starting = setTimeout(() => this.start(), 0); // laisse le temps de brancher onmessage et les autres
+  }
+
+  get bufferedAmount() { return this.channel ? this.channel.bufferedAmount : 0; }
+
+  send(text) {
+    if (this.readyState !== 1) return;
+    try { this.channel.send(text); } catch { this.lose(); } // canal fermé ou saturé
+  }
+
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    clearTimeout(this.starting);
+    clearInterval(this.pulse);
+    removeEventListener("pagehide", this.leave);
+    document.removeEventListener("visibilitychange", this.wake);
+    if (this.peer && !this.channelOpen()) this.refuse("annule");
+    this.dropPeer();
+    if (this.meeting) this.meeting.close();
+  }
+
+  // Fin décidée ici, et non par le jeu : on lui dit pourquoi.
+  finish(why) {
+    if (this.readyState === 3) return;
+    this.close();
+    if (this.onclose) this.onclose({ reason: LINK_ENDS[why] });
+  }
+
+  // L'autre joueur est parti ou ne répond plus.
+  lose() {
+    this.emit({ type: "depart" });
+    this.finish("gone");
+  }
+
+  emit(message) { if (this.readyState !== 3 && this.onmessage) this.onmessage({ data: JSON.stringify(message) }); }
+
+  start() {
+    if (typeof RTCPeerConnection === "undefined") return this.finish("browser");
+    addEventListener("pagehide", this.leave);
+    document.addEventListener("visibilitychange", this.wake);
+    if (!this.guest) return this.reserve();
+    if (this.code.length !== CODE_SIZE || [...this.code].some(c => !CODE_LETTERS.includes(c))) return this.finish("code");
+    this.meet("invite-" + randomLetters(16, CODE_LETTERS), () => this.call());
+  }
+
+  // Hôte : prendre un code au hasard, un autre s'il sert déjà.
+  reserve() {
+    const code = randomLetters(CODE_SIZE, CODE_LETTERS);
+    this.meet(code, () => {
+      const first = !this.code;
+      this.code = code;
+      if (this.oncode) this.oncode(code);
+      if (first) this.emit({ type: "bienvenue", place: 0 });
+    });
+  }
+
+  meet(name, ready) {
+    if (this.meeting) this.meeting.close();
+    this.meeting = new Meeting(DirectLink.prefix + name, {
+      ready,
+      taken: () => {
+        if (this.readyState === 1) this.meeting.close(); // la partie continue sans le service
+        else if (this.guest) this.finish("offline");
+        else this.reserve();
+      },
+      lost: () => this.finish("offline"),
+      message: (type, from, payload) => this.guest ? this.hearHost(type, from, payload) : this.hearGuest(type, from, payload),
+    });
+  }
+
+  // Un téléphone coupe la connexion des pages cachées, parfois sans le leur dire.
+  awake() {
+    if (document.hidden) this.hiddenAt = Date.now();
+    else if (this.readyState === 0 && this.meeting && Date.now() - this.hiddenAt > 3000) {
+      this.meeting.failures = 0;
+      this.meeting.connect();
+    }
+  }
+
+  // Les champs sont ceux de PeerJS : le service rejette un message où il en manque un.
+  tell(type, content, to = this.peer, link = this.link) {
+    this.meeting.send({ type, dst: to, payload: { type: "data", connectionId: link, ...content } });
+  }
+
+  tellSdp(type, sdp, to, link) {
+    const more = type === "OFFER" ? { label: "duel", reliable: true, serialization: "raw" } : {};
+    this.tell(type, { sdp: { type: type.toLowerCase(), sdp }, ...more }, to, link);
+  }
+
+  refuse(why, to, link) { this.tellSdp(this.guest ? "OFFER" : "ANSWER", refusal(why), to, link); }
+
+  // ---------- Mise en relation ----------
+  // Aucun serveur STUN ni TURN, exprès : seules des adresses du réseau local sont proposées.
+  openPeer(id, link) {
+    this.peer = id;
+    this.link = link; // numéro de cette mise en relation
+    this.told = false; // notre description est-elle partie ?
+    this.extras = 0;
+    const pc = this.pc = new RTCPeerConnection({ iceServers: [] });
+    pc.onicecandidate = ({ candidate: c }) => {
+      if (this.told && c && c.candidate) this.tell("CANDIDATE", { candidate: { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex } });
+    };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === "failed" && this.channelOpen()) this.lose(); };
+    pc.ondatachannel = e => { if (!this.guest && !this.channel) this.listen(e.channel); };
+    this.wait("silent");
+    return pc;
+  }
+
+  wait(why) {
+    clearTimeout(this.patience);
+    this.patience = setTimeout(() => this.guest ? this.finish(why) : this.dropPeer(), 15000); // l'hôte, lui, attend quelqu'un d'autre
+  }
+
+  // Une seule description avec toutes les adresses ; celles qui tardent plus d'une seconde suivront à part.
+  async describe(type) {
+    const { pc } = this;
+    await pc.setLocalDescription(type === "OFFER" ? await pc.createOffer() : await pc.createAnswer());
+    await new Promise(done => {
+      if (pc.iceGatheringState === "complete") return done();
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === "complete") done(); };
+      setTimeout(done, 1000);
+    });
+    if (this.pc !== pc) return;
+    this.told = true;
+    this.tellSdp(type, pc.localDescription.sdp);
+  }
+
+  // Description reçue : vrai si elle a un sens.
+  accept(type, payload) {
+    const sdp = payload && payload.sdp && payload.sdp.sdp;
+    if (typeof sdp !== "string" || sdp.length > 20000) return false;
+    this.remote = this.pc.setRemoteDescription({ type, sdp });
+    return true;
+  }
+
+  addAddress(payload) {
+    const c = payload && payload.candidate;
+    if (!this.remote || !c || typeof c.candidate !== "string" || c.candidate.length > 500 || ++this.extras > 40) return;
+    const { pc } = this;
+    this.remote.then(() => pc.addIceCandidate({ candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex })).catch(() => {});
+  }
+
+  // ---------- Invité ----------
+  call() {
+    const pc = this.openPeer(DirectLink.prefix + this.code, "dc_" + randomLetters(10, CODE_LETTERS));
+    this.listen(pc.createDataChannel("duel")); // fiable et dans l'ordre, par défaut
+    this.describe("OFFER").catch(() => this.finish("browser"));
+  }
+
+  hearHost(type, from, payload) {
+    if (from !== this.peer || this.channelOpen()) return;
+    const why = refused(payload);
+    if (why || type === "LEAVE" || (type === "EXPIRE" && !this.remote)) {
+      this.peer = null; // plus personne à prévenir
+      if (why === "complet") this.emit({ type: "complet" });
+      this.finish(why === "complet" ? "full" : type === "EXPIRE" ? "unknown" : "cancelled");
+    } else if (type === "CANDIDATE") this.addAddress(payload);
+    else if (type === "ANSWER" && !this.remote) {
+      if (!this.accept("answer", payload)) return;
+      this.wait("apart");
+      this.remote.catch(() => { if (this.readyState === 0) this.finish("apart"); });
+    }
+  }
+
+  // ---------- Hôte ----------
+  hearGuest(type, from, payload) {
+    if (from !== this.peer) {
+      const link = payload && payload.connectionId;
+      if (type !== "OFFER" || refused(payload) || typeof link !== "string" || link.length > 100) return;
+      if (this.peer) return this.refuse("complet", from, link);
+      const pc = this.openPeer(from, link);
+      const giveUp = () => { if (this.pc === pc) { this.refuse("annule"); this.dropPeer(); } };
+      if (!this.accept("offer", payload)) return giveUp();
+      this.remote.then(() => { if (this.pc === pc) return this.describe("ANSWER"); }).catch(giveUp);
+    } else if (this.channelOpen()) return; // en jeu, le service n'a plus rien à dire
+    else if (type === "CANDIDATE") this.addAddress(payload);
+    else if (type === "LEAVE" || refused(payload)) this.dropPeer();
+  }
+
+  // ---------- Canal direct ----------
+  channelOpen() { return !!this.channel && this.channel.readyState === "open"; }
+
+  listen(channel) {
+    this.channel = channel;
+    channel.onopen = () => this.open();
+    channel.onclose = () => { if (this.readyState === 1) this.lose(); };
+    channel.onmessage = ({ data }) => {
+      this.open();
+      this.heard = performance.now();
+      if (data === GOOD_BYE) this.lose();
+      else if (typeof data === "string" && data[0] === "{" && this.readyState === 1 && this.onmessage) this.onmessage({ data });
+    };
+    if (channel.readyState === "open") this.open();
+  }
+
+  open() {
+    if (this.readyState !== 0) return;
+    this.readyState = 1;
+    clearTimeout(this.patience);
+    this.pc.onicecandidate = null;
+    if (this.guest) this.meeting.close();
+    else this.meeting.relaxed = true; // garde le code, pour répondre « complet » à un troisième joueur
+    this.heard = this.ticked = performance.now();
+    this.pulse = setInterval(() => this.check(), 1000);
+    if (this.guest) this.emit({ type: "bienvenue", place: 1 });
+    this.emit({ type: "pret" });
+  }
+
+  check() {
+    const now = performance.now();
+    if (now - this.ticked > 3000) this.heard = now; // c'est notre page qui dormait : laisser sa chance à l'autre
+    this.ticked = now;
+    if (now - this.heard > 7000) return this.lose();
+    this.send(STILL_HERE);
+  }
+
+  // Quitte l'autre appareil, en laissant partir les derniers messages.
+  dropPeer() {
+    clearTimeout(this.patience);
+    const { pc, channel } = this;
+    this.peer = this.pc = this.channel = this.remote = null;
+    if (channel) {
+      channel.onopen = channel.onclose = channel.onmessage = null;
+      if (channel.readyState === "open") try { channel.send(GOOD_BYE); } catch { /* déjà coupé */ }
+      channel.close();
+    }
+    if (!pc) return;
+    pc.onicecandidate = pc.onconnectionstatechange = pc.ondatachannel = pc.onicegatheringstatechange = null;
+    setTimeout(() => pc.close(), channel ? 500 : 0);
+  }
+}
+DirectLink.broker = "wss://0.peerjs.com/peerjs";
+DirectLink.prefix = "duel-de-tanks-";
+</script>
+  <script>
+"use strict";
+
+// Partie à deux sur le même réseau local. Deux façons de se relier, pour le même jeu :
+//  - la page vient de reseau.py, qui transmet les messages (PC, sans Internet) ;
+//  - sinon les deux navigateurs se parlent directement, grâce à un code (voir liaison.js).
+// Le premier arrivé (l'hôte) calcule toute la partie ; l'invité envoie ses commandes et reçoit
+// l'état du jeu environ 60 fois par seconde.
+// Les cartes sont identiques une fois tournées de 180° : l'invité tourne tout ce qu'il reçoit et
+// se voit, lui aussi, comme le tank 0. Caméra, souris, doigts et sons n'ont donc rien à savoir.
+let relay = null;   // { adresses } si la page vient de reseau.py
+let online = null;  // partie en réseau en cours, ou null
+
+const SEND_EVERY = 14; // millisecondes entre deux envois, au moins
+const SITE = "https://toxis31.github.io/tank-game/"; // pour inviter depuis une page ouverte sans serveur
+const TANK_STATE = ["x", "y", "angle", "turret", "hp", "hurt", "hitMark", "cooldown", "rapid", "shield", "safe", "recoil", "shots",
+  "look", "lift", "liftGoal", "vx", "vy", "spin", "sway", "pitch", "roll", "deflected"]; // à partir de look : conduite réaliste
+const SHELL_STATE = ["owner", "x", "y", "z", "vx", "vy", "vz", "bounced", "glanced"];
+const SMOOTH = ["x", "y", "z", "angle", "turret", "look", "lift", "pitch", "roll"]; // adoucis entre deux envois
+
+function describe(object, names) {
+  const copy = {};
+  for (const name of names) {
+    const v = object[name];
+    if (v !== undefined) copy[name] = typeof v === "number" ? Math.round(v * 1e4) / 1e4 : v;
+  }
+  return copy;
+}
+
+// Fait faire un demi-tour à un objet du terrain.
+function turnAround(o, [cols, rows]) {
+  if (o.x !== undefined) { o.x = cols * CELL - o.x; o.y = rows * CELL - o.y; }
+  if (o.vx !== undefined) { o.vx = -o.vx; o.vy = -o.vy; }
+  for (const name of ["angle", "look"]) if (o[name] !== undefined) o[name] += Math.PI;
+  for (const name of ["owner", "glanced"]) if (o[name] !== undefined) o[name] = 1 - o[name];
+  return o;
+}
+const otherColor = color => {
+  for (const id of [0, 1]) for (const shade in COLORS[id]) if (COLORS[id][shade] === color) return COLORS[1 - id][shade];
+  return color;
+};
+
+// Les éclats sont montrés aussi chez l'autre joueur.
+const localBurst = burst;
+burst = (...args) => {
+  localBurst(...args);
+  if (online) online.note(["burst", ...args]);
+};
+
+class OnlineGame {
+  constructor(code) {
+    this.guest = false;
+    this.playing = false;
+    this.ready = [false, false];  // moi, l'autre
+    this.halted = [false, false]; // en pause : moi, l'autre
+    this.sent = 0;
+    this.fired = false;
+    // L'autre joueur, vu par le jeu comme un pilote
+    this.pilot = { human: true, autoLift: true, level: { label: "Joueur 2" }, reset() {}, control: () => this.guestInput() };
+    this.clear();
+    this.socket = relay ? new WebSocket(`ws://${location.host}/duel`) : new DirectLink(code);
+    this.socket.oncode = showInvitation;
+    this.socket.onmessage = e => this.receive(JSON.parse(e.data));
+    this.socket.onclose = e => showMenu(e.reason || "La connexion avec l'autre joueur est coupée.");
+  }
+
+  clear() {
+    this.time = 0;
+    this.serial = 0;            // numéro de la manche, tous matchs confondus
+    this.events = [];
+    this.input = null;          // hôte : dernières commandes de l'invité
+    this.tap = false;           // hôte : tir demandé, pas encore joué
+    this.flying = new Map();    // hôte : obus -> numéro ; invité : numéro -> obus
+    this.gone = [];
+    this.nextShell = 1;
+    this.tanks = null;
+    this.sentGrid = this.sentState = "";
+    this.queue = [];            // invité : états reçus, pas encore montrés
+    this.last = this.newest = null;
+    this.jitter = this.arrived = 0;
+  }
+
+  name(id) { return `Joueur ${this.guest ? 2 - id : id + 1}`; }
+  send(message) { if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message)); }
+  note(event) { if (this.playing && !this.guest) this.events.push(event); }
+
+  receive(m) {
+    if (m.type === "bienvenue") {
+      this.guest = m.place === 1;
+      this.pilot.level.label = this.name(1);
+    } else if (m.type === "pret") this.getReady();
+    else if (m.type === "partant") { this.ready[1] = true; this.tryStart(); }
+    else if (m.type === "touches") {
+      if (this.guest) return;
+      this.input = { ...m, at: performance.now() };
+      this.tap = this.tap || !!m.fire; // même si un message suivant arrive avant d'être lu
+    }
+    else if (m.type === "etat") { if (this.guest) this.receiveState(m); }
+    else if (m.type === "pause") { this.halted[1] = m.on; this.showPause(); }
+    else if (m.type === "depart") showMenu("L'autre joueur est parti.");
+    else if (m.type === "complet") showMenu("Deux joueurs sont déjà dans cette partie. Si l'un vient de partir, réessayez dans dix secondes.");
+  }
+
+  // ---------- Départ, pause ----------
+  getReady() {
+    this.ready[0] = true;
+    this.send({ type: "partant" });
+    this.tryStart();
+  }
+
+  tryStart() {
+    if (this.guest || !this.ready[0] || !this.ready[1]) return;
+    this.begin();
+    startMatch();
+    this.waitIfAway();
+  }
+
+  // Un joueur occupé ailleurs (autre fenêtre, réglages ouverts) ne doit pas se faire tirer dessus.
+  waitIfAway() {
+    if (document.hidden || !document.hasFocus() || $("reglages").open) this.pause(true);
+  }
+
+  begin() {
+    this.clear();
+    this.playing = true;
+    this.ready = [false, false];
+    this.halted = [false, false];
+    game.paused = false;
+    game.bots = [null, this.pilot];
+    $("overlay").hidden = true;
+    if (!isTouch()) lockMouse(); // si le navigateur refuse, un clic suffira
+  }
+
+  pause(on) {
+    if (this.halted[0] === on) return;
+    this.halted[0] = on;
+    this.send({ type: "pause", on });
+    this.showPause();
+  }
+
+  showPause() {
+    if (!this.playing) return;
+    const [mine, theirs] = this.halted;
+    game.paused = mine || theirs;
+    releaseKeys();
+    if (!game.paused) {
+      $("overlay").hidden = true;
+      if (!isTouch()) lockMouse();
+      this.waitIfAway();
+      return;
+    }
+    showOverlay({
+      title: "Pause", button: mine ? "Reprendre" : null,
+      message: !mine ? "L'autre joueur a mis la partie en pause." : theirs ? "L'autre joueur est aussi en pause." : "La partie vous attend tous les deux.",
+    });
+  }
+
+  // ---------- Hôte ----------
+  // Commandes de l'invité, appliquées à chaque pas. Sans nouvelles de lui, son char s'arrête.
+  guestInput() {
+    this.aimGuest();
+    const m = this.input;
+    if (!m || performance.now() - m.at > 500) return { turn: 0, drive: 0, aim: 0, fire: false };
+    const fire = !!m.fire || this.tap;
+    this.tap = false;
+    return { turn: clamp(+m.turn || 0, -1, 1), drive: clamp(+m.drive || 0, -1, 1), aim: 0, fire };
+  }
+
+  aimGuest() {
+    const t = game.tanks[1], m = this.input;
+    if (!m || m.serial !== this.serial || !Number.isFinite(m.gaze)) return;
+    this.pilot.autoLift = !!m.autoLift;
+    if (!game.heavy) { t.turret = angleDiff(m.gaze, t.angle); return; }
+    if (t.look === undefined) startHeavy(t);
+    t.look = m.gaze;
+    t.lookLift = clamp(+m.lookLift || 0, MIN_LIFT, MAX_LIFT);
+  }
+
+  // Après chaque image de l'hôte : suivre les obus, puis envoyer l'état.
+  share() {
+    if (!this.playing || game.paused || game.state === "menu") return;
+    if (game.tanks !== this.tanks) { // nouvelle manche : le terrain est renvoyé, même s'il n'a pas changé
+      this.tanks = game.tanks;
+      this.serial++;
+      this.sentGrid = "";
+    }
+    if (game.state === "countdown") this.aimGuest();
+    for (const s of game.shells) if (!this.flying.has(s)) this.flying.set(s, this.nextShell++);
+    for (const [s, id] of this.flying) {
+      if (game.shells.includes(s)) continue;
+      this.flying.delete(s);
+      this.gone.push({ id, ...describe(s, SHELL_STATE) }); // où il s'est arrêté
+    }
+    const now = performance.now(), over = game.state === "gameover";
+    if (over ? this.sentState === "gameover" : now - this.sent < SEND_EVERY || this.socket.bufferedAmount > 1e5) return;
+    this.sent = now;
+    this.sentState = game.state;
+    const grid = game.grid.map(row => row.join("")).join("");
+    this.send({
+      type: "etat", time: this.time, serial: this.serial, size: [COLS, ROWS], heavy: !!game.heavy,
+      grid: grid === this.sentGrid ? undefined : grid,
+      state: game.state, round: game.round, timer: game.timer, banner: game.banner, scores: game.scores,
+      tanks: game.tanks.map(t => describe(t, TANK_STATE)),
+      shells: game.shells.map(s => ({ id: this.flying.get(s), ...describe(s, SHELL_STATE) })),
+      gone: this.gone, bonuses: game.bonuses.map(b => describe(b, ["x", "y", "kind", "age"])), events: this.events,
+    });
+    this.sentGrid = grid;
+    this.gone = [];
+    this.events = [];
+    if (over) this.playing = false;
+  }
+
+  // ---------- Invité ----------
+  receiveState(s) {
+    if (!this.playing) {
+      this.begin();
+      this.waitIfAway();
+    }
+    // Mis dans le sens de l'invité une fois pour toutes
+    for (const o of [...s.tanks, ...s.shells, ...s.gone, ...s.bonuses]) turnAround(o, s.size);
+    s.tanks.reverse();
+    s.scores.reverse();
+    if (s.grid) s.grid = [...s.grid].reverse().join("");
+    // Régularité des arrivées : plus elles sont irrégulières, plus on garde d'avance.
+    const now = performance.now() / 1000;
+    if (this.newest && now - this.arrived < 0.5) {
+      this.jitter = Math.max(this.jitter * 0.98, Math.abs(now - this.arrived - (s.time - this.newest.time)));
+    }
+    this.arrived = now;
+    this.newest = s;
+    this.queue.push(s);
+  }
+
+  // À chaque image de l'invité : montrer la partie avec un très léger retard, pour rester fluide.
+  follow(dt) {
+    if (!this.playing || game.paused || !this.newest) return;
+    updateParticles(dt);
+    game.shake = Math.max(0, game.shake - dt * 30);
+    const goal = this.newest.time - clamp(0.02 + this.jitter, 0.03, 0.15), late = goal - this.time - dt;
+    this.time = Math.min(this.newest.time, Math.abs(late) > 0.3 ? goal : this.time + dt + late * Math.min(1, dt * 4));
+    try {
+      while (this.queue.length && this.queue[0].time <= this.time) this.show(this.queue.shift());
+    } catch (error) { // message illisible : sans doute deux versions différentes du jeu
+      console.warn(error);
+      showMenu("La partie s'est arrêtée. Rechargez la page sur les deux appareils, puis recommencez.");
+      return;
+    }
+    if (!this.playing || !this.last) return;
+    this.blend();
+    this.sendInput(dt);
+  }
+
+  show(s) {
+    if (s.heavy !== !!game.heavy) setHeavy(s.heavy);
+    if (s.serial !== this.serial) this.newRound(s);
+    else if (s.grid) { // des briques sont tombées
+      game.grid.forEach((row, y) => row.forEach((_, x) => { row[x] = s.grid[y * COLS + x]; }));
+    }
+    const over = s.state === "gameover";
+    Object.assign(game, { state: s.state, timer: s.timer, banner: s.banner, scores: s.scores, round: s.round });
+    s.tanks.forEach((state, id) => {
+      const t = game.tanks[id];
+      if (s.heavy && t.look === undefined) startHeavy(t);
+      if (state.hp < t.hp) game.shake = state.hp > 0 ? 5 : 14;
+      else if (id === 0 && s.heavy && state.shots > t.shots) game.shake = Math.max(game.shake, 7);
+      Object.assign(t, id === 0 ? this.withoutAim(state) : state);
+      if (s.heavy && autoLift(t)) t.lookLift = 0;
+    });
+    for (const last of s.gone) { // sa dernière position, pour montrer l'impact au bon endroit
+      if (this.flying.has(last.id)) Object.assign(this.flying.get(last.id), last);
+      this.flying.delete(last.id);
+    }
+    game.shells = s.shells.map(state => {
+      if (!this.flying.has(state.id)) this.flying.set(state.id, {});
+      return Object.assign(this.flying.get(state.id), state);
+    });
+    game.bonuses = s.bonuses;
+    this.last = s;
+    for (const [kind, ...args] of s.events) {
+      if (kind === "sound") sound(...args);
+      else {
+        const [x, y, colors, count, speed] = args;
+        localBurst(W - x, H - y, colors.map(otherColor), count, speed);
+      }
+    }
+    const hud = JSON.stringify([s.scores, s.tanks.map(t => [t.hp, t.shield, t.rapid > 0])]);
+    if (hud !== this.hud) { this.hud = hud; updateHud(); }
+    if (over) { this.playing = false; endMatch(); }
+  }
+
+  // Sa propre visée ne vient pas de l'hôte : elle répond ainsi sans aucun retard.
+  withoutAim({ look, turret, ...state }) {
+    return look === undefined ? state : { ...state, turret }; // en réaliste, la tourelle suit le regard : c'est l'hôte qui la calcule
+  }
+
+  newRound(s) {
+    this.serial = s.serial;
+    setSize(...s.size);
+    game.grid = Array.from({ length: ROWS }, (_, y) => [...s.grid.slice(y * COLS, (y + 1) * COLS)]);
+    game.tanks = [makeTank(0), makeTank(1)];
+    game.shells = [];
+    game.particles = [];
+    this.flying.clear();
+    this.hud = "";
+    clearTracks();
+  }
+
+  // Positions intermédiaires entre l'état montré et le suivant.
+  blend() {
+    const a = this.last, b = this.queue[0];
+    if (b && b.serial === a.serial) {
+      const k = clamp((this.time - a.time) / (b.time - a.time), 0, 1);
+      const slide = (target, from, to, skip) => {
+        for (const name of SMOOTH) {
+          if (from[name] !== undefined && to[name] !== undefined && !skip.includes(name)) target[name] = from[name] + (to[name] - from[name]) * k;
+        }
+      };
+      game.tanks.forEach((t, id) => slide(t, a.tanks[id], b.tanks[id], id ? [] : a.heavy ? ["look"] : ["turret"]));
+      a.shells.forEach((from, i) => {
+        const to = b.shells.find(s => s.id === from.id);
+        if (to) slide(game.shells[i], from, to, []);
+      });
+    }
+    for (const t of game.tanks) { // traces de chenilles
+      t.trail += t.trackX === undefined ? 0 : span(t.x - t.trackX, t.y - t.trackY);
+      t.trackX = t.x;
+      t.trackY = t.y;
+      if (t.trail > 7) { t.trail = 0; stampTracks(t); }
+    }
+  }
+
+  sendInput(dt) {
+    const t = game.tanks[0], input = readKeys(0);
+    if (game.state === "play") { // visée au clavier
+      if (game.heavy) t.look += input.aim * TANK.aimTurn * dt;
+      else t.turret += input.aim * TANK.aimTurn * dt;
+    }
+    this.fired = this.fired || input.fire; // un tir très bref ne doit pas se perdre entre deux envois
+    const now = performance.now();
+    if (now - this.sent < SEND_EVERY) return;
+    this.sent = now;
+    this.send({
+      type: "touches", serial: this.serial, turn: input.turn, drive: input.drive, fire: this.fired,
+      gaze: (game.heavy ? t.look : gunAngle(t)) + Math.PI, lookLift: t.lookLift || 0, autoLift: liftIsAuto(),
+    });
+    this.fired = false;
+  }
+}
+
+// ---------- Menu ----------
+// La page vient-elle de reseau.py ? Si oui, on propose tout de suite la partie en réseau.
+async function findRelay() {
+  if (invitedTo) {
+    $("online").checked = true;
+    $("join-code").value = invitedTo;
+    updateMenu();
+    return;
+  }
+  if (location.protocol !== "http:") return;
+  try {
+    const answer = await fetch("/reseau.json");
+    if (!answer.ok) return;
+    relay = await answer.json();
+  } catch { return; }
+  if (game.state === "menu" && !new URLSearchParams(location.search).get("adversaire")) $("online").checked = true;
+  updateMenu();
+}
+
+const invitedTo = (new URLSearchParams(location.search).get("rejoindre") || "").slice(0, 8).toUpperCase(); // lien d'invitation
+const typedCode = () => $("join-code").value.trim().toUpperCase();
+const isInvited = () => !!invitedTo && typedCode() === invitedTo && chosenOpponent() === "reseau";
+
+const aboutOnline = () => relay
+  ? `Sur l'autre appareil, relié au même réseau, ouvrez ${relay.adresses[0]} puis cliquez tous les deux sur «\u00a0Jouer\u00a0». Le premier arrivé choisit le terrain et les règles.`
+  : "Les deux appareils doivent être sur le même Wi-Fi. Créez une partie : un code s'affiche, l'autre joueur le scanne ou le tape. Celui qui crée la partie choisit le terrain et les règles.";
+
+function joinOnline() {
+  const again = !!online, code = typedCode();
+  if (again) online.getReady(); // revanche
+  else online = new OnlineGame(code);
+  showOverlay({ title: "Partie en réseau", message: again ? "En attente de l'autre joueur…" : code ? `Connexion à la partie ${code}…` : "Préparation de la partie…", button: null });
+  if (relay && !again) showInvitation();
+}
+
+// En attendant l'autre joueur : ce qu'il doit ouvrir, en texte et en carré à scanner.
+function showInvitation(code) {
+  const page = location.protocol === "file:" ? SITE + (REALISTIC ? "version-realiste/Tank-realiste.html" : "Tank.html") : location.origin + location.pathname;
+  $("message").textContent = relay
+    ? `En attente de l'autre joueur. Sur son appareil, relié au même réseau, il ouvre ${relay.adresses[0]} ou scanne ce carré avec l'appareil photo.`
+    : "En attente de l'autre joueur : gardez cette page affichée. Sur son appareil, relié au même Wi-Fi, il scanne ce carré avec l'appareil photo, ou il choisit «\u00a0En réseau\u00a0» dans le jeu et tape ce code\u00a0:";
+  $("invite-code").textContent = code || "";
+  drawQr($("invite-qr"), relay ? relay.adresses[0] : `${page}?rejoindre=${code}`);
+  $("invite").hidden = false;
+}
+
+function leaveOnline() {
+  const { socket } = online;
+  online = null;
+  $("join-code").value = "";
+  socket.onclose = socket.onmessage = null;
+  socket.close();
+  game.bots = [null, null];
+  setHeavy(prefs.heavy);
+  showField(); // l'hôte avait peut-être choisi un autre terrain
+}
+</script>
+  <script>
+"use strict";
+
 const MOUSE_SPEED = 0.0022; // radians par pixel, multiplié par le réglage du menu
 
 // event.code désigne la position physique de la touche :
@@ -3012,7 +4114,7 @@ function releaseKeys() {
 }
 
 function startMatch() {
-  game.bots = [null, makeOpponent()];
+  game.bots = [null, online ? online.pilot : makeOpponent()];
   setHeavy(prefs.heavy);
   game.scores = [0, 0];
   game.round = 0;
@@ -3076,6 +4178,7 @@ const SOUNDS = { // type d'onde, fréquence de départ, d'arrivée, durée, volu
   bonus: ["sine", 440, 990, 0.18, 0.15],
 };
 function sound(name) {
+  if (online) online.note(["sound", name]);
   if (muted || !audio) return;
   if (window.playRealSound) { window.playRealSound(name); return; } // version réaliste
   const [type, from, to, time, volume] = SOUNDS[name];
@@ -3116,6 +4219,7 @@ function makeOpponent() {
 // Nom et description de l'adversaire choisi, ou null pour deux joueurs.
 function describeOpponent() {
   const value = chosenOpponent();
+  if (value === "reseau") return { label: "Autre joueur", about: aboutOnline() };
   if (value !== "mon-ia" || !brain) return LEVELS[value];
   const minutes = Math.round(brain.progress.decisions * DECISION * STEP / 60);
   const other = (brain.rules === "realiste") !== prefs.heavy ? ` Attention : elle a appris les règles ${prefs.heavy ? "arcade" : "réalistes"}, elle sera moins forte ici.` : "";
@@ -3126,6 +4230,7 @@ function describeOpponent() {
 }
 
 function playerName(id) {
+  if (online) return online.name(id);
   return game.bots[id] ? game.bots[id].level.label : `Joueur ${id + 1}`;
 }
 
@@ -3137,9 +4242,16 @@ function updateMenu() {
   $("about-bot").hidden = !level;
   $("side-1").textContent = level ? level.label : "Joueur 2";
   $("about-bot").textContent = level ? level.about : "";
-  $("message").textContent = window.WebGLRenderingContext
-    ? RULES : "La 3D (WebGL) est désactivée dans ce navigateur : le terrain ne peut pas s'afficher.";
+  $("join").hidden = chosenOpponent() !== "reseau" || !!relay || !!online;
+  if (game.state === "menu" && !online) {
+    $("action").textContent = menuButton();
+    $("field-choice").hidden = $("controls").hidden = isInvited(); // il n'a plus qu'à rejoindre
+  }
+  if (game.state === "menu" && !online) $("message").textContent = window.WebGLRenderingContext
+    ? isInvited() ? "Vous êtes invité à une partie en réseau." : RULES : "La 3D (WebGL) est désactivée dans ce navigateur : le terrain ne peut pas s'afficher.";
 }
+
+const menuButton = () => chosenOpponent() !== "reseau" || relay ? "Jouer" : typedCode() ? "Rejoindre" : "Créer une partie";
 
 function updateHud() {
   game.tanks.forEach((t, i) => {
@@ -3154,14 +4266,19 @@ function updateHud() {
   });
 }
 
+// Sans `button`, il n'y a rien à faire qu'attendre ou quitter.
 function showOverlay({ title, message, button, winner }) {
   $("title").textContent = title;
   $("title").className = winner === undefined ? "" : `p${winner + 1}`;
   $("message").textContent = message;
   $("action").textContent = button;
-  $("controls").hidden = winner !== undefined;
-  $("opponent").hidden = $("field-choice").hidden = game.paused;
-  $("quit").hidden = !game.paused;
+  $("action").hidden = !button;
+  $("controls").hidden = winner !== undefined || !!online;
+  $("invite").hidden = true;
+  $("opponent").hidden = game.paused || !button;
+  $("field-choice").hidden = $("opponent").hidden || !!online && online.guest; // l'hôte choisit
+  $("join").hidden = $("opponent").hidden || chosenOpponent() !== "reseau" || !!relay || !!online;
+  $("quit").hidden = !game.paused && !!button;
   $("overlay").hidden = false;
   if (document.pointerLockElement) document.exitPointerLock();
   // Évite qu'un tir en cours ne relance aussitôt une partie.
@@ -3169,8 +4286,18 @@ function showOverlay({ title, message, button, winner }) {
 }
 
 function runAction() {
+  if ($("action").hidden) return; // touche Entrée
   if (!audio) audio = new AudioContext();
   if (audio.state === "suspended") audio.resume();
+  if (online && game.paused) { online.pause(false); return; }
+  if (chosenOpponent() === "reseau") {
+    document.activeElement.blur();
+    if (isTouch()) enterFullscreen();
+    releaseKeys();
+    joinOnline();
+    return;
+  }
+  if (online) leaveOnline();
   $("overlay").hidden = true;
   document.activeElement.blur();
   if (isTouch()) enterFullscreen();
@@ -3181,20 +4308,20 @@ function runAction() {
 }
 
 function pause() {
-  if (game.paused || game.state === "menu" || game.state === "gameover") return;
+  if (game.state === "menu" || game.state === "gameover") return;
+  if (online) { online.pause(true); return; }
+  if (game.paused) return;
   game.paused = true;
   releaseKeys();
   showOverlay({ title: "Pause", message: "La partie vous attend.", button: "Reprendre" });
 }
 
-function showMenu() {
+function showMenu(message = RULES) {
+  if (online) leaveOnline();
   game.paused = false;
   game.state = "menu";
-  showOverlay({
-    title: "Duel de tanks",
-    message: RULES,
-    button: "Jouer",
-  });
+  updateMenu();
+  showOverlay({ title: "Duel de tanks", message, button: menuButton() });
 }
 
 function toggleSound() {
@@ -3210,7 +4337,7 @@ $("third-person").checked = thirdPerson;
 $("third-person").addEventListener("change", e => changeView(e.target.checked));
 $("drive-mode").addEventListener("change", e => {
   prefs.heavy = e.target.value === "realiste";
-  setHeavy(prefs.heavy);
+  if (!online || !online.guest) setHeavy(prefs.heavy); // en réseau, c'est l'hôte qui choisit
   savePrefs();
 });
 
@@ -3265,11 +4392,12 @@ addEventListener("mouseup", e => { if (e.button === 0) keys.delete("Mouse0"); })
 $("arena").addEventListener("contextmenu", e => e.preventDefault());
 // Échap libère la souris sans passer par "keydown" : on met en pause ici.
 document.addEventListener("pointerlockchange", () => {
-  if (!document.pointerLockElement) pause();
+  if (!document.pointerLockElement && !game.paused) pause();
 });
 
 addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey || $("reglages").open) return;
+  if (e.target === $("join-code") && e.code !== "Enter") return; // on y écrit
   const inMenu = !$("overlay").hidden;
   const key = e.key.toLowerCase();
   if (!inMenu && GAME_KEYS.has(e.code)) {
@@ -3297,20 +4425,29 @@ addEventListener("keyup", e => {
 });
 addEventListener("blur", pause);
 $("action").addEventListener("click", runAction);
-$("quit").addEventListener("click", showMenu);
+$("quit").addEventListener("click", () => showMenu());
 $("opponent").addEventListener("change", updateMenu);
+$("join-code").addEventListener("input", updateMenu);
 
 // ---------- Boucle principale (pas de temps fixe) ----------
 let last = performance.now(), pending = 0;
 function frame(now) {
+  requestAnimationFrame(frame); // d'abord : une erreur ne doit pas figer la page
   pending += Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
+  if (online && online.guest) { // l'hôte calcule, on ne fait que suivre
+    online.follow(pending);
+    pending = 0;
+  }
   while (pending >= STEP) {
-    if (!game.paused) update(STEP);
+    if (!game.paused) {
+      update(STEP);
+      if (online) online.time += STEP;
+    }
     pending -= STEP;
   }
+  if (online && !online.guest) online.share();
   draw();
-  requestAnimationFrame(frame);
 }
 
 showField();
@@ -3321,6 +4458,7 @@ if (brain) {
   if (new URLSearchParams(location.search).get("adversaire") === "mon-ia") $("my-ai").checked = true;
 }
 updateMenu(); // le navigateur peut restaurer un choix précédent
+findRelay();
 requestAnimationFrame(frame);
 </script>
   <script>

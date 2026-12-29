@@ -218,6 +218,8 @@ function separateTanks() {
   keepOutOfWalls(b);
 }
 
+// Joueur distant (voir reseau.js) : il est dans game.bots, mais n'est pas un bot.
+const isHuman = id => !!(game.bots[id] && game.bots[id].human);
 const gunAngle = t => t.angle + t.turret;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const span = (dx, dy) => Math.sqrt(dx * dx + dy * dy); // bien plus rapide que Math.hypot

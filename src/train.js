@@ -51,18 +51,29 @@ function buildAuto() {
   $("settings").append(box);
   box.addEventListener("change", e => {
     if (e.target.name !== "auto-rules") return;
+    const before = autoRules;
     autoRules = e.target.value;
-    if (pilot) launchAuto();
-    else showAuto();
+    if (pilot && !launchAuto()) { // refusé : on revient aux règles précédentes
+      autoRules = before;
+      box.querySelector(`[value=${before}]`).checked = true;
+    }
+    showAuto();
   });
-  $("auto-run").addEventListener("click", () => { if (pilot) leaveAuto(); else { launchAuto(); setRunning(true); } });
+  $("auto-run").addEventListener("click", () => { if (pilot) leaveAuto(); else if (launchAuto()) setRunning(true); });
   showAuto();
 }
 
+// Renvoie false si l'utilisateur préfère garder son IA actuelle.
 function launchAuto(saved = null) {
+  // Chaque règle du jeu demande une IA qui perçoit d'autres choses (SENSES, dans agent.js).
+  if (!saved && sensesOf(netInfo.config) !== sensesOf({ senses: autoRules })) {
+    if ((stats || brain) && !confirm(`Les règles ${autoRules === "realiste" ? "réalistes" : "arcade"} demandent une IA neuve. Effacer votre IA actuelle et repartir de zéro ?`)) return false;
+    forget();
+  }
   pilot = saved || { rules: autoRules, stage: "debut", exams: [], best: null, final: null };
   worker.postMessage({ type: "auto", on: true, rules: autoRules, saved });
   showAuto();
+  return true;
 }
 
 function leaveAuto() {
@@ -231,6 +242,7 @@ function loadSaved() {
     const old = saved.settings || {};
     settings = { ...settings, ...old,
       rewards: { ...settings.rewards, ...old.rewards }, network: { ...saved.config } };
+    delete settings.network.senses; // choisi par le mode automatique, pas par ces réglages
   } catch { /* sauvegarde illisible : on repart de zéro */ }
 }
 
@@ -341,17 +353,21 @@ function refreshSettings() {
 function restart() {
   const learned = stats || brain;
   if (learned && !confirm("Effacer tout ce que l'IA a appris et repartir de zéro ?")) return;
+  forget();
+  pilot = null;
+  showAuto();
+  worker.postMessage({ type: "reset", settings });
+  showStats();
+}
+
+function forget() {
   localStorage.removeItem(BRAIN_KEY);
   brain = null;
   stats = null;
   history = [];
   marks = [];
-  pilot = null;
-  showAuto();
   frames.length = 0;
   $("play").disabled = true;
-  worker.postMessage({ type: "reset", settings });
-  showStats();
 }
 
 // ---------- Dialogue avec l'entraîneur ----------
