@@ -31,7 +31,7 @@ let autoRules = "arcade";
 // Chiffres mesurés (tests/auto_mesure.py et champion.py), en manches gagnées.
 const AUTO_ABOUT = {
   arcade: "Environ 30 min. Mesuré : 9 manches sur 10 gagnées contre le bot expert, toutes contre le facile et le moyen.",
-  realiste: "Pour la conduite réaliste et les grands terrains. Plus long, et moins fort : environ 4 manches sur 10 contre le bot expert.",
+  realiste: "Pour la conduite réaliste et les grands terrains. Environ 30 à 45 min. Notre meilleure IA gagne 7 manches sur 10 contre le bot expert ; le résultat varie d'un entraînement à l'autre.",
 };
 const AUTO_STEPS = [
   ["imitation", "Elle imite le bot expert"], ["expert", "Elle affronte l'expert et apprend seule"],

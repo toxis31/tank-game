@@ -60,6 +60,8 @@ function makeOpponent(name, id) {
   if (name === "immobile") return IDLE;
   if (name === "melange") { // surtout l'expert ; le reste évite qu'elle n'apprenne qu'un seul style
     const draw = Math.random();
+    // En réaliste, un adversaire qui ne bouge pas la laissait plantée devant lui : elle doit en rencontrer.
+    if (settings.heavy && draw > 0.9) return IDLE;
     name = draw < 0.6 ? "expert" : draw < 0.85 ? "copie" : draw < 0.95 ? "difficile" : "moyen";
   }
   if (name === "copie") return new NeuralBot(id, rival);
